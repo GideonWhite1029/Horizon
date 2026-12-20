@@ -1,19 +1,21 @@
 package dev.gideonwhite1029.horizon.util.sentry;
 
+import dev.gideonwhite1029.horizon.HorizonConfig;
 import io.sentry.Sentry;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-public class SentryManager {
+/**
+ * Initializes optional Sentry error reporting.
+ */
+public final class SentryManager {
 
     private static final Logger LOGGER = LogManager.getLogger(SentryManager.class);
+    private static boolean initialized = false;
 
     private SentryManager() {
-
     }
-
-    private static boolean initialized = false;
 
     public static synchronized void init(Level logLevel) {
         if (initialized) {
@@ -27,7 +29,7 @@ public class SentryManager {
             initialized = true;
 
             Sentry.init(options -> {
-                options.setDsn(dev.gideonwhite1029.horizon.HorizonConfig.sentryDsn);
+                options.setDsn(HorizonConfig.sentryDsn);
                 options.setMaxBreadcrumbs(100);
             });
 

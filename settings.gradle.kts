@@ -29,7 +29,7 @@ if (!file(".git").exists()) {
 
 rootProject.name = "Horizon"
 
-for (name in listOf("horizon-api", "horizon-server")) {
+for (name in listOf("horizon-api", "horizon-server", "horizon-checkstyle")) {
     val projName = name.lowercase(Locale.ENGLISH)
     include(projName)
     findProject(":$projName")!!.projectDir = file(name)

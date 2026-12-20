@@ -2,6 +2,8 @@ package dev.gideonwhite1029.horizon.util;
 
 import net.minecraft.util.Mth;
 
+import java.util.Locale;
+
 /**
  * A replacement for the sine angle lookup table used in {@link Mth}, both reducing the size of LUT and improving
  * the access patterns for common paired sin/cos operations.
@@ -26,41 +28,49 @@ import net.minecraft.util.Mth;
  * @author coderbot16   Author of the original (and very clever) <a href="https://gitlab.com/coderbot16/i73/-/tree/master/i73-trig/src">implementation</a> in Rust
  * @author jellysquid3  Additional optimizations, port to Java
  */
-public class CompactSineLUT {
-    private static final int[] SINE_TABLE_INT = new int[16384 + 1];
+public final class CompactSineLUT {
+    private static final int TABLE_ENTRIES = 16384;
+    private static final float SIN_SCALE = 10430.378f;
+    private static final float COS_OFFSET = 16384.0f;
+    private static final int ANGLE_MASK = 0xFFFF;
+    private static final int[] SINE_TABLE_INT = new int[TABLE_ENTRIES + 1];
     private static final float SINE_TABLE_MIDPOINT;
 
     static {
-        final float[] SINE_TABLE = Mth.SIN;
-        // Copy the sine table, covering to raw int bits
+        final float[] sineTable = Mth.SIN;
+        // Copy the sine table, converting to raw int bits
         for (int i = 0; i < SINE_TABLE_INT.length; i++) {
-            SINE_TABLE_INT[i] = Float.floatToRawIntBits(SINE_TABLE[i]);
+            SINE_TABLE_INT[i] = Float.floatToRawIntBits(sineTable[i]);
         }
 
-        SINE_TABLE_MIDPOINT = SINE_TABLE[SINE_TABLE.length / 2];
+        SINE_TABLE_MIDPOINT = sineTable[sineTable.length / 2];
 
         // Test that the lookup table is correct during runtime
-        for (int i = 0; i < SINE_TABLE.length; i++) {
-            float expected = SINE_TABLE[i];
+        for (int i = 0; i < sineTable.length; i++) {
+            float expected = sineTable[i];
             float value = lookup(i);
 
             if (expected != value) {
-                throw new IllegalArgumentException(String.format("LUT error at index %d (expected: %s, found: %s)", i, expected, value));
+                throw new IllegalArgumentException(String.format(Locale.ROOT,
+                        "LUT error at index %d (expected: %s, found: %s)", i, expected, value));
             }
         }
     }
 
+    private CompactSineLUT() {
+    }
+
     // [VanillaCopy] MathHelper#sin(float)
     public static float sin(float f) {
-        return lookup((int) (f * 10430.378f) & 0xFFFF);
+        return lookup((int) (f * SIN_SCALE) & ANGLE_MASK);
     }
 
     // [VanillaCopy] MathHelper#cos(float)
     public static float cos(float f) {
-        return lookup((int) (f * 10430.378f + 16384.0f) & 0xFFFF);
+        return lookup((int) (f * SIN_SCALE + COS_OFFSET) & ANGLE_MASK);
     }
 
-    private static float lookup(int index) {
+    public static float lookup(int index) {
         // A special case... Is there some way to eliminate this?
         if (index == 32768) {
             return SINE_TABLE_MIDPOINT;

@@ -20,7 +20,7 @@ public enum PacketType {
     MODIFY_REQUEST_DENY("modify_request_deny"),
     MODIFY_REQUEST_ACCEPT("modify_request_accept"),
     MODIFY_FINISH("modify_finish"),
-    MESSAGE("mesage");
+    MESSAGE("mesage"); // wire identifier kept as-is for client compatibility
 
     public final Identifier identifier;
 

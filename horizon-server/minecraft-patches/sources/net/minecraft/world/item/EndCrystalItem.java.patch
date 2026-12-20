@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/item/EndCrystalItem.java
++++ b/net/minecraft/world/item/EndCrystalItem.java
+@@ -53,7 +_,7 @@
+             level.addFreshEntity(crystal);
+             level.gameEvent(context.getPlayer(), GameEvent.ENTITY_PLACE, above);
+             EnderDragonFight fight = serverLevel.getDragonFight();
+-            if (fight != null) {
++            if (fight != null && dev.gideonwhite1029.horizon.HorizonConfig.allowEndCrystalRespawn) { // Horizon - Pufferfish: option to disable end crystal dragon respawning
+                 fight.tryRespawn(above); // Paper - Perf: Do crystal-portal proximity check before entity lookup
+             }
+         }

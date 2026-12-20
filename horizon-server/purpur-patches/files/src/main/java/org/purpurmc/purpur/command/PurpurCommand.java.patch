@@ -1,0 +1,20 @@
+--- a/src/main/java/org/purpurmc/purpur/command/PurpurCommand.java
++++ b/src/main/java/org/purpurmc/purpur/command/PurpurCommand.java
+@@ -18,7 +_,7 @@
+ public class PurpurCommand extends Command {
+     public PurpurCommand(String name) {
+         super(name);
+-        this.description = "Purpur related commands";
++        this.description = "Horizon related commands"; // Horizon - Rebrand
+         this.usageMessage = "/purpur [reload | version]";
+         this.setPermission("bukkit.command.purpur");
+     }
+@@ -54,7 +_,7 @@
+             }
+             console.server.reloadCount++;
+ 
+-            Command.broadcastCommandMessage(sender, Component.text("Purpur config reload complete.", NamedTextColor.GREEN));
++            Command.broadcastCommandMessage(sender, Component.text("Horizon config reload complete.", NamedTextColor.GREEN)); // Horizon - Rebrand
+         } else if (args[0].equalsIgnoreCase("version")) {
+             Command verCmd = org.bukkit.Bukkit.getServer().getCommandMap().getCommand("version");
+             if (verCmd != null) {

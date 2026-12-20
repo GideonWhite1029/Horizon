@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/entity/Leashable.java
++++ b/net/minecraft/world/entity/Leashable.java
+@@ -372,11 +_,7 @@
+             return null;
+         }
+ 
+-        Entity ntt = entity.level().getEntity(leashData.delayedLeashHolderId);
+-        if (leashData.delayedLeashHolderId != 0 && entity.level().isClientSide() && ntt != null) {
+-            leashData.setLeashHolder(ntt);
+-        }
+-
++        // Leaf - Optimize getLeashHolder - drop client-only delayed leash resolution (isClientSide() always false on a dedicated server)
+         return leashData.leashHolder;
+     }
+ 

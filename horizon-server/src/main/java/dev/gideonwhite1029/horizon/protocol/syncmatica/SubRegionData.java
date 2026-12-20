@@ -7,6 +7,7 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,17 +22,20 @@ public class SubRegionData {
 
     public SubRegionData(final boolean isModified, final Map<String, SubRegionPlacementModification> modificationData) {
         this.isModified = isModified;
-        this.modificationData = modificationData;
+        this.modificationData = modificationData == null ? null : new HashMap<>(modificationData);
     }
 
     @NotNull
     public static SubRegionData fromJson(final @NotNull JsonElement obj) {
         final SubRegionData newSubRegionData = new SubRegionData();
-
         newSubRegionData.isModified = true;
 
-        for (final JsonElement modification : obj.getAsJsonArray()) {
-            newSubRegionData.modify(SubRegionPlacementModification.fromJson(modification.getAsJsonObject()));
+        if (obj.isJsonArray()) {
+            for (final JsonElement modification : obj.getAsJsonArray()) {
+                if (modification.isJsonObject()) {
+                    newSubRegionData.modify(SubRegionPlacementModification.fromJson(modification.getAsJsonObject()));
+                }
+            }
         }
 
         return newSubRegionData;
@@ -62,21 +66,19 @@ public class SubRegionData {
     }
 
     public Map<String, SubRegionPlacementModification> getModificationData() {
-        return modificationData;
+        if (modificationData == null) {
+            return null;
+        }
+        return Collections.unmodifiableMap(new HashMap<>(modificationData));
     }
 
     public JsonElement toJson() {
-        return modificationDataToJson();
-    }
-
-    @NotNull
-    private JsonElement modificationDataToJson() {
         final JsonArray arr = new JsonArray();
-
-        for (final Map.Entry<String, SubRegionPlacementModification> entry : modificationData.entrySet()) {
-            arr.add(entry.getValue().toJson());
+        if (isModified && modificationData != null) {
+            for (final SubRegionPlacementModification modification : modificationData.values()) {
+                arr.add(modification.toJson());
+            }
         }
-
         return arr;
     }
 
@@ -85,6 +87,6 @@ public class SubRegionData {
         if (!isModified) {
             return "[]";
         }
-        return modificationData == null ? "[ERROR:null]" : modificationData.toString();
+        return modificationData == null ? "[]" : modificationData.toString();
     }
 }

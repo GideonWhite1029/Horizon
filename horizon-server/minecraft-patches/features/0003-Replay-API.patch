@@ -1,0 +1,457 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GideonWhite1029 <gideonwhite1029@gmail.com>
+Date: Wed, 5 Feb 2025 21:34:20 +0300
+Subject: [PATCH] Replay API
+
+Original license: GPLv3
+Original project: https://github.com/LeavesMC/Leaves
+
+diff --git a/net/minecraft/commands/ServerPlayerSuggestionContext.java b/net/minecraft/commands/ServerPlayerSuggestionContext.java
+index e9dffb37c736731eb26a89c4befbdf55f3155b2a..75b397b5fe1f971ab860819f7a414cc820158e31 100644
+--- a/net/minecraft/commands/ServerPlayerSuggestionContext.java
++++ b/net/minecraft/commands/ServerPlayerSuggestionContext.java
+@@ -81,7 +81,16 @@ public class ServerPlayerSuggestionContext implements SuggestionContext {
+ 
+     @Override
+     public Collection<String> onlinePlayerNames() {
+-        return !this.serverPlayer.getBukkitEntity().hasPermission("paper.bypass-visibility.tab-completion") ? this.server().getPlayerList().getPlayers().stream().filter(serverPlayer -> this.serverPlayer.getBukkitEntity().canSee(serverPlayer.getBukkitEntity())).map(serverPlayer -> serverPlayer.getGameProfile().name()).toList() : com.google.common.collect.Lists.newArrayList(this.server.getPlayerNames()); // Paper - Make CommandSourceStack respect hidden players
++        // Horizon start - skip photographer
++        if (this.serverPlayer instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer
++            || this.serverPlayer.getBukkitEntity().hasPermission("paper.bypass-visibility.tab-completion")) {
++            return com.google.common.collect.Lists.newArrayList(this.server.getPlayerNames());
++        }
++        return this.server.getPlayerList().realPlayers.stream()
++            .filter(player -> this.serverPlayer.getBukkitEntity().canSee(player.getBukkitEntity()))
++            .map(player -> player.getGameProfile().name())
++            .toList();
++        // Horizon end - skip photographer
+     }
+ 
+     @Override
+diff --git a/net/minecraft/commands/arguments/selector/EntitySelector.java b/net/minecraft/commands/arguments/selector/EntitySelector.java
+index 2ee321b9035b31e3ee7c4e5d3d4e08589af84879..7629a04c76d9b4d5c21a374dfffd612ac7bb1195 100644
+--- a/net/minecraft/commands/arguments/selector/EntitySelector.java
++++ b/net/minecraft/commands/arguments/selector/EntitySelector.java
+@@ -138,14 +138,14 @@ public class EntitySelector {
+         this.checkPermissions(sender);
+         if (this.playerName != null) {
+             ServerPlayer result = server.getPlayerList().getPlayerByName(this.playerName);
+-            return result == null ? Stream.of() : Stream.of(result);
++            return result == null || isPhotographer(result) ? Stream.of() : Stream.of(result); // Horizon - skip photographer
+         }
+ 
+         if (this.entityUUID != null) {
+             for (ServerLevel level : server.getAllLevels()) {
+                 Entity entity = level.getEntity(this.entityUUID);
+                 if (entity != null) {
+-                    if (entity.getType().isEnabled(sender.enabledFeatures())) {
++                    if (!isPhotographer(entity) && entity.getType().isEnabled(sender.enabledFeatures())) { // Horizon - skip photographer
+                         return Stream.of(entity);
+                     }
+                     break;
+@@ -202,14 +202,14 @@ public class EntitySelector {
+         MinecraftServer server = sender.getServer();
+         if (this.playerName != null) {
+             ServerPlayer result = server.getPlayerList().getPlayerByName(this.playerName);
+-            return result == null ? List.of() : List.of(result);
++            return result == null || isPhotographer(result) ? List.of() : List.of(result); // Horizon - skip photographer
+         }
+ 
+         if (this.entityUUID != null) {
+             for (ServerLevel level : server.getAllLevels()) {
+                 Entity entity = level.getEntity(this.entityUUID);
+                 if (entity != null) {
+-                    if (entity.getType().isEnabled(sender.enabledFeatures())) {
++                    if (!isPhotographer(entity) && entity.getType().isEnabled(sender.enabledFeatures())) { // Horizon - skip photographer
+                         return List.of(entity);
+                     }
+                     break;
+@@ -222,7 +222,7 @@ public class EntitySelector {
+             AABB absoluteAabb = this.getAbsoluteAabb(pos);
+             if (this.currentEntity) {
+                 Predicate<Entity> predicate = this.getPredicate(pos, absoluteAabb, null);
+-                return sender.getEntity() != null && predicate.test(sender.getEntity()) ? List.of(sender.getEntity()) : List.of();
++                return sender.getEntity() != null && !(sender.getEntity() instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer) && predicate.test(sender.getEntity()) ? List.of(sender.getEntity()) : List.of(); // Horizon - skip photographer
+             }
+ 
+             Predicate<Entity> predicate = this.getPredicate(pos, absoluteAabb, sender.enabledFeatures());
+@@ -234,7 +234,6 @@ public class EntitySelector {
+                     this.addEntities(result, level, absoluteAabb, predicate);
+                 }
+             }
+-
+             return this.sortAndLimit(pos, result);
+         }
+     }
+@@ -269,12 +268,12 @@ public class EntitySelector {
+         MinecraftServer server = sender.getServer();
+         if (this.playerName != null) {
+             ServerPlayer result = server.getPlayerList().getPlayerByName(this.playerName);
+-            return result == null || !canSee(sender, result) ? List.of() : List.of(result); // Purpur - Hide hidden players from entity selector
++            return result == null || isPhotographer(result) || !canSee(sender, result) ? List.of() : List.of(result); // Purpur - Hide hidden players from entity selector // Horizon - skip photographer
+         }
+ 
+         if (this.entityUUID != null) {
+             ServerPlayer result = server.getPlayerList().getPlayer(this.entityUUID);
+-            return result == null || !canSee(sender, result) ? List.of() : List.of(result); // Purpur - Hide hidden players from entity selector
++            return result == null || isPhotographer(result) || !canSee(sender, result) ? List.of() : List.of(result); // Purpur - Hide hidden players from entity selector // Horizon - skip photographer
+         }
+ 
+         Vec3 pos = this.position.apply(sender.getPosition());
+@@ -335,7 +334,11 @@ public class EntitySelector {
+             completePredicates = predicates;
+         }
+ 
+-        return Util.allOf(completePredicates);
++        return Util.<Entity>allOf(completePredicates).and(entity -> !isPhotographer(entity)); // Horizon - skip photographer before the result limit
++    }
++
++    private static boolean isPhotographer(final Entity entity) {
++        return entity instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer; // Horizon - skip photographer
+     }
+ 
+     private <T extends Entity> List<T> sortAndLimit(final Vec3 pos, final List<T> result) {
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 2bf6fce68cf94cb00dd2d3275466a0aa648455c8..afd3d4ea4fb98dbac59b7a33505bcdd805bd5031 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1773,7 +1773,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     }
+ 
+     private ServerStatus.Players buildPlayerStatus() {
+-        List<ServerPlayer> players = this.playerList.getPlayers();
++        List<ServerPlayer> players = this.playerList.realPlayers; // Horizon - only real player
+         int maxPlayers = this.getMaxPlayers();
+         if (this.hidesOnlinePlayers()) {
+             return new ServerStatus.Players(maxPlayers, players.size(), List.of());
+diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
+index f58e44f5dcac6eb738392e36ba9db6a111d97129..e6bbd944bcc5806458cf8ebba6ed41ce92649eb7 100644
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -167,6 +167,11 @@ public class PlayerAdvancements {
+     }
+ 
+     public boolean award(final AdvancementHolder holder, final String criterion) {
++        // Horizon start - photographer can't get advancement
++        if (player instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer) {
++            return false;
++        }
++        // Horizon end - photographer can't get advancement
+         // Horizon start - spectator don't get advancement
+         if (dev.gideonwhite1029.horizon.HorizonConfig.spectatorDontGetAdvancement && player.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SPECTATOR) {
+             return false;
+diff --git a/net/minecraft/server/commands/OpCommand.java b/net/minecraft/server/commands/OpCommand.java
+index 97c7c155c7d192408686dc8996c0d3669834545f..b63cf9106f117fae2b9c78c92a8537ee5961d005 100644
+--- a/net/minecraft/server/commands/OpCommand.java
++++ b/net/minecraft/server/commands/OpCommand.java
+@@ -21,7 +21,7 @@ public class OpCommand {
+         (server, var1, builder) -> {
+             PlayerList list = server.getPlayerList();
+             return SuggestionContext.suggest(
+-                list.getPlayers().stream().filter(player -> !list.isOp(player.nameAndId())).map(pl -> pl.getGameProfile().name()), builder
++                list.realPlayers.stream().filter(player -> !list.isOp(player.nameAndId())).map(pl -> pl.getGameProfile().name()), builder // Horizon - skip photographer
+             );
+         }
+     );
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index a31698b188ebee6d3402ca9815f38f94d9ead729..fe907abafcd3257e4317f137a680d7710f837476 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -240,6 +240,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
+     private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler(this); // Paper - optimize redstone (Alternate Current)
+     public boolean hasRidableMoveEvent = false; // Purpur - Ridables
++    final List<ServerPlayer> realPlayers = new java.util.ArrayList<>(); // Horizon - skip photographer
+ 
+     @Override
+     public @Nullable LevelChunk getChunkIfLoaded(int x, int z) {
+@@ -3160,6 +3161,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             // ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server; moved down below valid=true
+             if (entity instanceof ServerPlayer player) {
+                 ServerLevel.this.players.add(player);
++                // Horizon start - skip
++                if (!(player instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer)) {
++                    ServerLevel.this.realPlayers.add(player);
++                }
++                // Horizon end - skip
+                 if (player.isReceivingWaypoints()) {
+                     ServerLevel.this.getWaypointManager().addPlayer(player);
+                 }
+@@ -3229,6 +3235,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             ServerLevel.this.getChunkSource().removeEntity(entity);
+             if (entity instanceof ServerPlayer player) {
+                 ServerLevel.this.players.remove(player);
++                // Horizon start - skip
++                if (!(player instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer)) {
++                    ServerLevel.this.realPlayers.remove(player);
++                }
++                // Horizon end - skip
+                 ServerLevel.this.getWaypointManager().removePlayer(player);
+                 ServerLevel.this.updateSleepingPlayerList();
+             }
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 0cdf448e952b9778af4c81cad2a36604c1f50c10..148bc120ac689ee1800463e291de30e7f1e707cb 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -239,8 +239,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+     private static final boolean DEFAULT_SEEN_CREDITS = false;
+     private static final boolean DEFAULT_SPAWN_EXTRA_PARTICLES_ON_FALL = false;
+     public ServerGamePacketListenerImpl connection;
+-    private final MinecraftServer server;
+-    public final ServerPlayerGameMode gameMode;
++    public final MinecraftServer server;
++    public ServerPlayerGameMode gameMode; // Horizon - final -> null
+     private final PlayerAdvancements advancements;
+     private final ServerStatsCounter stats;
+     private float lastRecordedHealthAndAbsorption = Float.NaN;
+@@ -577,7 +577,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+     }
+ 
+     // Paper start - Expand PlayerGameModeChangeEvent
+-    private void loadGameTypes(ValueInput input) {
++    public void loadGameTypes(ValueInput input) { // Horizon - replay API
+         if (this.server.getForcedGameType() != null && this.server.getForcedGameType() != readPlayerMode(input, "playerGameType")) {
+             if (new org.bukkit.event.player.PlayerGameModeChangeEvent(this.getBukkitEntity(), org.bukkit.GameMode.getByValue(this.server.getDefaultGameType().getId()), org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE, null).callEvent()) {
+                 this.gameMode.setGameModeForPlayer(this.server.getForcedGameType(), GameType.DEFAULT_MODE);
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index 157c8db7b1d1ff0cbb03b9e9e25a0fe4edb73bda..0317f29f2f74bb532b30b7feb5a3dab225f89731 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -130,6 +130,7 @@ public abstract class PlayerList {
+     private int viewDistance;
+     private int simulationDistance;
+     private int sendAllPlayerInfoIn;
++    public final List<ServerPlayer> realPlayers = new java.util.concurrent.CopyOnWriteArrayList(); // Horizon - replay api
+ 
+     // CraftBukkit start
+     private org.bukkit.craftbukkit.CraftServer cserver;
+@@ -156,6 +157,99 @@ public abstract class PlayerList {
+ 
+     abstract public void loadAndSaveFiles(); // Paper - fix converting txt to json file; moved from DedicatedPlayerList constructor
+ 
++    // Horizon start - replay mod api
++    public void placeNewPhotographer(Connection connection, dev.gideonwhite1029.horizon.replay.ServerPhotographer player, ServerLevel worldserver) {
++        player.isRealPlayer = true; // Paper
++        player.loginTime = System.currentTimeMillis(); // Paper
++
++        ServerLevel worldserver1 = worldserver;
++
++        player.setServerLevel(worldserver1);
++
++        LevelData worlddata = worldserver1.getLevelData();
++
++        player.loadGameTypes(null);
++        ServerGamePacketListenerImpl playerconnection = new ServerGamePacketListenerImpl(this.server, connection, player, CommonListenerCookie.createInitial(player.gameProfile, false));
++        GameRules gamerules = worldserver1.getGameRules();
++        boolean flag = gamerules.get(GameRules.IMMEDIATE_RESPAWN);
++        boolean flag1 = gamerules.get(GameRules.REDUCED_DEBUG_INFO);
++        boolean flag2 = gamerules.get(GameRules.LIMITED_CRAFTING);
++
++        playerconnection.send(new ClientboundLoginPacket(
++            player.getId(), worlddata.isHardcore(), this.server.levelKeys(), this.getMaxPlayers(),
++            io.papermc.paper.FeatureHooks.getViewDistance(worldserver1), io.papermc.paper.FeatureHooks.getSimulationDistance(worldserver1),
++            flag1, !flag, flag2, player.createCommonSpawnInfo(worldserver1), this.server.usesAuthentication(), this.server.enforceSecureProfile()
++        ));
++        player.getBukkitEntity().sendSupportedChannels(); // CraftBukkit
++        playerconnection.send(new ClientboundChangeDifficultyPacket(worlddata.getDifficulty(), worlddata.isDifficultyLocked()));
++        playerconnection.send(new ClientboundPlayerAbilitiesPacket(player.getAbilities()));
++        playerconnection.send(new ClientboundSetHeldSlotPacket(player.getInventory().getSelectedSlot()));
++        RecipeManager craftingmanager = this.server.getRecipeManager();
++        playerconnection.send(new ClientboundUpdateRecipesPacket(craftingmanager.getSynchronizedItemProperties(), craftingmanager.getSynchronizedStonecutterRecipes()));
++
++        this.sendPlayerPermissionLevel(player);
++        player.getStats().markAllDirty();
++        player.getRecipeBook().sendInitialRecipeBook(player);
++        this.updateEntireScoreboard(worldserver1.getScoreboard(), player);
++        this.server.invalidateStatus();
++
++        playerconnection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
++        ServerStatus serverping = this.server.getStatus();
++
++        if (serverping != null) {
++            player.sendServerStatus(serverping);
++        }
++
++        this.players.add(player);
++        this.playersByName.put(player.getScoreboardName().toLowerCase(java.util.Locale.ROOT), player); // Spigot
++        this.playersByUUID.put(player.getUUID(), player);
++
++        player.suppressTrackerForLogin = true;
++        worldserver1.addNewPlayer(player);
++        this.server.getCustomBossEvents().onPlayerConnect(player);
++        org.bukkit.craftbukkit.entity.CraftPlayer bukkitPlayer = player.getBukkitEntity();
++
++        player.containerMenu.transferTo(player.containerMenu, bukkitPlayer);
++        if (!player.connection.isAcceptingMessages()) {
++            return;
++        }
++
++        final List<ServerPlayer> onlinePlayers = this.realPlayers.stream()
++            .filter(onlinePlayer -> bukkitPlayer.canSee(onlinePlayer.getBukkitEntity()))
++            .toList();
++        if (!onlinePlayers.isEmpty()) {
++            player.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(onlinePlayers, player));
++        }
++
++        player.sentListPacket = true;
++        player.suppressTrackerForLogin = false;
++        player.level().getChunkSource().addEntity(player);
++
++        this.sendLevelInfo(player, worldserver1);
++
++        if (player.level() == worldserver1 && !worldserver1.players().contains(player)) {
++            worldserver1.addNewPlayer(player);
++            this.server.getCustomBossEvents().onPlayerConnect(player);
++        }
++
++        worldserver1 = player.level();
++        java.util.Iterator<net.minecraft.world.effect.MobEffectInstance> iterator = player.getActiveEffects().iterator();
++        while (iterator.hasNext()) {
++            MobEffectInstance mobeffect = iterator.next();
++            playerconnection.send(new ClientboundUpdateMobEffectPacket(player.getId(), mobeffect, false));
++        }
++
++        if (player.isDeadOrDying()) {
++            net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> plains = worldserver1.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME)
++                    .getOrThrow(net.minecraft.world.level.biome.Biomes.PLAINS);
++            player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket(
++                    new net.minecraft.world.level.chunk.EmptyLevelChunk(worldserver1, player.chunkPosition(), plains),
++                    worldserver1.getLightEngine(), null, null, false)
++            );
++        }
++    }
++    // Horizon end - replay mod api
++
+     public void placeNewPlayer(final Connection connection, final ServerPlayer player, final CommonListenerCookie cookie) {
+         player.isRealPlayer = true; // Paper
+         player.loginTime = System.currentTimeMillis(); // Paper - Replace OfflinePlayer#getLastPlayed
+@@ -224,6 +318,7 @@ public abstract class PlayerList {
+ 
+         // player.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(this.players)); // CraftBukkit - replaced with loop below
+         this.players.add(player);
++        this.realPlayers.add(player); // Horizon - replay api
+         this.playersByName.put(player.getScoreboardName().toLowerCase(java.util.Locale.ROOT), player); // Spigot
+         this.playersByUUID.put(player.getUUID(), player);
+         // this.broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(player))); // CraftBukkit - replaced with loop below
+@@ -280,6 +375,12 @@ public abstract class PlayerList {
+                 continue;
+             }
+ 
++            // Horizon start - skip photographer
++            if (entityplayer1 instanceof dev.gideonwhite1029.horizon.replay.ServerPhotographer) {
++                continue;
++            }
++            // Horizon end - skip photographer
++
+             onlinePlayers.add(entityplayer1); // Paper - Use single player info update packet on join
+         }
+         // Paper start - Use single player info update packet on join
+@@ -432,6 +533,35 @@ public abstract class PlayerList {
+         }
+     }
+ 
++    // Horizon start - replay mod API
++    public void removePhotographer(final dev.gideonwhite1029.horizon.replay.ServerPhotographer photographer) {
++        photographer.awardStat(Stats.LEAVE_GAME);
++        if (photographer.containerMenu != photographer.inventoryMenu) {
++            photographer.closeContainer(org.bukkit.event.inventory.InventoryCloseEvent.Reason.DISCONNECT);
++        }
++        if (this.server.isSameThread()) {
++            photographer.doTick();
++        }
++
++        if (this.collideRuleTeamName != null) {
++            final var scoreboard = this.server.getLevel(Level.OVERWORLD).getScoreboard();
++            final PlayerTeam team = scoreboard.getPlayersTeam(this.collideRuleTeamName);
++            if (team != null && photographer.getTeam() == team) {
++                scoreboard.removePlayerFromTeam(photographer.getScoreboardName(), team);
++            }
++        }
++
++        photographer.level().removePlayerImmediately(photographer, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
++        photographer.retireScheduler();
++        photographer.getAdvancements().clearTriggers();
++        this.players.remove(photographer);
++        this.playersByName.remove(photographer.getScoreboardName().toLowerCase(java.util.Locale.ROOT), photographer);
++        this.server.getCustomBossEvents().onPlayerDisconnect(photographer);
++        this.playersByUUID.remove(photographer.getUUID(), photographer);
++        this.cserver.getScoreboardManager().removePlayer(photographer.getBukkitEntity());
++    }
++    // Horizon end - replay mod API
++
+     public net.kyori.adventure.text.@Nullable Component remove(final ServerPlayer player) { // Paper - return Component
+         // Paper start - Fix kick event leave message not being sent
+         return this.remove(player, net.kyori.adventure.text.Component.translatable("multiplayer.player.left", net.kyori.adventure.text.format.NamedTextColor.YELLOW, io.papermc.paper.configuration.GlobalConfiguration.get().messages.useDisplayNameInQuitMessage ? player.getBukkitEntity().displayName() : io.papermc.paper.adventure.PaperAdventure.asAdventure(player.getDisplayName())));
+@@ -505,6 +635,7 @@ public abstract class PlayerList {
+         player.retireScheduler(); // Paper - Folia schedulers
+         player.getAdvancements().clearTriggers();
+         this.players.remove(player);
++        this.realPlayers.remove(player); // Horizon - replay api
+         this.playersByName.remove(player.getScoreboardName().toLowerCase(java.util.Locale.ROOT)); // Spigot
+         this.server.getCustomBossEvents().onPlayerDisconnect(player);
+         UUID uuid = player.getUUID();
+@@ -752,8 +883,7 @@ public abstract class PlayerList {
+             // CraftBukkit start
+             for (int i = 0; i < this.players.size(); ++i) {
+                 final ServerPlayer target = this.players.get(i);
+-
+-                target.connection.send(new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), com.google.common.collect.Collections2.filter(this.players, t -> target.getBukkitEntity().canSee(t.getBukkitEntity()))));
++                target.connection.send(new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), com.google.common.collect.Collections2.filter(this.realPlayers, t -> target.getBukkitEntity().canSee(t.getBukkitEntity())))); // Horizon - Replay API
+             }
+             // CraftBukkit end
+             this.sendAllPlayerInfoIn = 0;
+@@ -833,13 +963,7 @@ public abstract class PlayerList {
+     }
+ 
+     public String[] getPlayerNamesArray() {
+-        String[] names = new String[this.players.size()];
+-
+-        for (int i = 0; i < this.players.size(); i++) {
+-            names[i] = this.players.get(i).getGameProfile().name();
+-        }
+-
+-        return names;
++        return this.realPlayers.stream().map(player -> player.getGameProfile().name()).toArray(String[]::new); // Horizon - skip photographer
+     }
+ 
+     public UserBanList getBans() {
+@@ -924,7 +1048,7 @@ public abstract class PlayerList {
+ 
+     // Paper start - whitelist verify event / login event
+     public LoginResult canBypassFullServerLogin(final NameAndId nameAndId, final LoginResult currentResult) {
+-        final boolean shouldKick = this.players.size() >= this.getMaxPlayers() && !(/*player.hasPermission("purpur.joinfullserver") || */this.canBypassPlayerLimit(nameAndId)); // Purpur - Allow player join full server by permission TODO: this hasn't worked for a while, so comment it out until we can reliably check perms of the player joining
++        final boolean shouldKick = this.realPlayers.size() >= this.getMaxPlayers() && !(/*player.hasPermission("purpur.joinfullserver") || */this.canBypassPlayerLimit(nameAndId)); // Purpur - Allow player join full server by permission // Horizon - Replay API TODO: this hasn't worked for a while, so comment it out until we can reliably check perms of the player joining
+         final io.papermc.paper.event.player.PlayerServerFullCheckEvent fullCheckEvent = new io.papermc.paper.event.player.PlayerServerFullCheckEvent(
+             new com.destroystokyo.paper.profile.CraftPlayerProfile(nameAndId),
+             io.papermc.paper.adventure.PaperAdventure.asAdventure(currentResult.message),
+@@ -1007,7 +1131,7 @@ public abstract class PlayerList {
+         // Paper start - Incremental chunk and player saving
+             int numSaved = 0;
+             final long now = MinecraftServer.currentTick;
+-            for (final ServerPlayer player : this.players) {
++            for (final ServerPlayer player : this.realPlayers) { // Horizon - photographers do not consume the autosave budget
+             if (interval == -1 || now - player.lastSave >= interval) {
+                 this.save(player);
+                 if (interval != -1 && ++numSaved >= io.papermc.paper.configuration.GlobalConfiguration.get().players.autoSave.maxPerTick()) {
+@@ -1085,7 +1209,7 @@ public abstract class PlayerList {
+     }
+ 
+     public int getPlayerCount() {
+-        return this.players.size();
++        return this.realPlayers.size(); // Horizon - Replay API
+     }
+ 
+     public int getMaxPlayers() {
+diff --git a/net/minecraft/world/entity/player/Inventory.java b/net/minecraft/world/entity/player/Inventory.java
+index 147bd9103976bd6804faf4e727d25c4c35a85175..e96f9f3cd09a5f032f22890955d617417239f5d9 100644
+--- a/net/minecraft/world/entity/player/Inventory.java
++++ b/net/minecraft/world/entity/player/Inventory.java
+@@ -55,7 +55,7 @@ public class Inventory implements Container, Nameable {
+     );
+     private static final Component DEFAULT_NAME = Component.translatable("container.inventory");
+     private final NonNullList<ItemStack> items = NonNullList.withSize(36, ItemStack.EMPTY);
+-    private int selected;
++    public int selected;
+     public final Player player;
+     public final EntityEquipment equipment;
+     private int timesChanged;

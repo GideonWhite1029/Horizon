@@ -9,6 +9,9 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 
+/**
+ * Single background worker executing submitted jobs in order.
+ */
 public class AsyncExecutor implements Runnable {
 
     private final Queue<Runnable> jobs = Queues.newArrayDeque();
@@ -26,8 +29,13 @@ public class AsyncExecutor implements Runnable {
     }
 
     public void kill() {
-        killswitch = true;
-        cond.signalAll();
+        mutex.lock();
+        try {
+            killswitch = true;
+            cond.signalAll();
+        } finally {
+            mutex.unlock();
+        }
     }
 
     public void submit(Runnable runnable) {
@@ -63,7 +71,9 @@ public class AsyncExecutor implements Runnable {
                 cond.await();
             }
 
-            if (jobs.isEmpty()) return null; // We've set killswitch
+            if (jobs.isEmpty()) {
+                return null; // We've set killswitch
+            }
 
             return jobs.remove();
         } finally {

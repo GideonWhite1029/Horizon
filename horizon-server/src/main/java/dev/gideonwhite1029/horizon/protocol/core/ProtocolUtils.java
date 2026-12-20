@@ -22,11 +22,20 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-public class ProtocolUtils {
+/**
+ * Shared helpers for encoding and sending Horizon protocol packets.
+ */
+public final class ProtocolUtils {
 
-    private static final Cache<ServerCommonPacketListenerImpl, IdentifierSelector> SELECTOR_CACHE = CacheBuilder.newBuilder().expireAfterAccess(30, TimeUnit.SECONDS).build();
+    private static final Cache<ServerCommonPacketListenerImpl, IdentifierSelector> SELECTOR_CACHE = CacheBuilder.newBuilder()
+            .maximumSize(1024)
+            .expireAfterAccess(30, TimeUnit.SECONDS)
+            .build();
     private static final Function<ByteBuf, RegistryFriendlyByteBuf> BUF_DECORATOR = buf -> buf instanceof RegistryFriendlyByteBuf registry ? registry : new RegistryFriendlyByteBuf(buf, MinecraftServer.getServer().registryAccess());
     private static final byte[] EMPTY = new byte[0];
+
+    private ProtocolUtils() {
+    }
 
     public static String buildProtocolVersion(String protocol) {
         return protocol + "-horizon-" + ServerBuildInfo.buildInfo().asString(ServerBuildInfo.StringRepresentation.VERSION_SIMPLE);
@@ -37,9 +46,7 @@ public class ProtocolUtils {
     }
 
     public static void sendBytebufPacket(@NotNull ServerPlayer player, Identifier id, Consumer<? super RegistryFriendlyByteBuf> consumer) {
-        RegistryFriendlyByteBuf buf = decorate(Unpooled.buffer());
-        consumer.accept(buf);
-        player.connection.send(new ClientboundCustomPayloadPacket(new DiscardedPayload(id, ByteBufUtil.getBytes(buf))));
+        sendBytebufPacket(id, consumer, packet -> player.connection.send(packet));
     }
 
     public static void sendPayloadPacket(ServerPlayer player, CustomPacketPayload payload) {
@@ -51,13 +58,27 @@ public class ProtocolUtils {
     }
 
     public static void sendBytebufPacket(@NotNull Context context, Identifier id, Consumer<? super RegistryFriendlyByteBuf> consumer) {
-        RegistryFriendlyByteBuf buf = decorate(Unpooled.buffer());
-        consumer.accept(buf);
-        context.connection().send(new ClientboundCustomPayloadPacket(new DiscardedPayload(id, ByteBufUtil.getBytes(buf))));
+        sendBytebufPacket(id, consumer, packet -> context.connection().send(packet));
     }
 
     public static void sendPayloadPacket(Context context, CustomPacketPayload payload) {
         context.connection().send(new ClientboundCustomPayloadPacket(payload));
+    }
+
+    private static void sendBytebufPacket(
+            Identifier id,
+            Consumer<? super RegistryFriendlyByteBuf> consumer,
+            Consumer<ClientboundCustomPayloadPacket> sender
+    ) {
+        RegistryFriendlyByteBuf buf = decorate(Unpooled.buffer());
+        try {
+            consumer.accept(buf);
+            sender.accept(new ClientboundCustomPayloadPacket(new DiscardedPayload(id, ByteBufUtil.getBytes(buf))));
+        } finally {
+            if (buf.refCnt() > 0) {
+                buf.release();
+            }
+        }
     }
 
     public static RegistryFriendlyByteBuf decorate(ByteBuf buf) {

@@ -1,6 +1,5 @@
 package dev.gideonwhite1029.horizon;
 
-import com.destroystokyo.paper.util.SneakyThrow;
 import dev.gideonwhite1029.horizon.commands.GlobalConfigManager;
 import dev.gideonwhite1029.horizon.commands.HorizonCommand;
 import dev.gideonwhite1029.horizon.config.ConfigVerify;
@@ -8,20 +7,23 @@ import dev.gideonwhite1029.horizon.config.GlobalConfig;
 import dev.gideonwhite1029.horizon.config.RemovedConfig;
 import dev.gideonwhite1029.horizon.protocol.syncmatica.SyncmaticaProtocol;
 import dev.gideonwhite1029.horizon.region.EnumRegionFileExtension;
-import dev.gideonwhite1029.horizon.region.HorizonRegionFile;
 import dev.gideonwhite1029.horizon.util.sentry.SentryManager;
 import dev.gideonwhite1029.horizon.yggdrasil.HorizonMinecraftSessionService;
 import io.papermc.paper.configuration.GlobalConfiguration;
 import net.minecraft.server.MinecraftServer;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 
 public final class HorizonConfig {
@@ -35,10 +37,26 @@ public final class HorizonConfig {
 
     private static File configFile;
     public static YamlConfiguration config;
-    private static int configVersion;
     public static boolean createWorldSections = true;
 
     public static void init(final File file) {
+        loadConfig(file);
+        GlobalConfigManager.init();
+
+        registerCommand("horizon", new HorizonCommand("horizon"));
+    }
+
+    /**
+     * Reloads the configuration without re-registering the command.
+     *
+     * @param file the configuration file
+     */
+    public static void reload(final File file) {
+        loadConfig(file);
+        GlobalConfigManager.init();
+    }
+
+    private static void loadConfig(final File file) {
         HorizonConfig.configFile = file;
         config = new YamlConfiguration();
         config.options().setHeader(CONFIG_HEADER);
@@ -47,35 +65,46 @@ public final class HorizonConfig {
 
         if (!file.exists()) {
             try {
-                boolean is = file.createNewFile();
-                if (!is) {
-                    throw new IOException("Can't create file");
+                if (!file.createNewFile()) {
+                    throw new IOException("Can't create file: " + file);
                 }
-            } catch (final Exception ex) {
+            } catch (final IOException ex) {
                 Bukkit.getLogger().log(Level.SEVERE, "Failure to create horizon config", ex);
+                throw new IllegalStateException("Failure to create horizon config", ex);
             }
         } else {
             try {
                 config.load(file);
-            } catch (final Exception ex) {
+            } catch (final IOException | InvalidConfigurationException ex) {
                 Bukkit.getLogger().log(Level.SEVERE, "Failure to load horizon config", ex);
-                SneakyThrow.sneaky(ex);
-                throw new RuntimeException(ex);
+                throw new IllegalStateException("Failure to load horizon config", ex);
             }
         }
 
-        HorizonConfig.configVersion = HorizonConfig.config.getInt("config-version", CURRENT_CONFIG_VERSION);
         HorizonConfig.config.set("config-version", CURRENT_CONFIG_VERSION);
+    }
 
-        GlobalConfigManager.init();
-
-        registerCommand("horizon", new HorizonCommand("horizon"));
+    /**
+     * Reads options needed before the server constructs world options and properties.
+     * The full configuration is still loaded later by {@link #init(File)}.
+     */
+    public static void loadEarly(final File file) {
+        if (file == null || !file.isFile()) {
+            return;
+        }
+        try {
+            final YamlConfiguration early = new YamlConfiguration();
+            early.load(file);
+            secureSeed = early.getBoolean("settings.features.secure-seed", secureSeed);
+        } catch (IOException | InvalidConfigurationException ignored) {
+            // Full initialization will report the problem with the server logger.
+        }
     }
 
     public static void save() {
         try {
             config.save(HorizonConfig.configFile);
-        } catch (final Exception ex) {
+        } catch (final IOException ex) {
             Bukkit.getLogger().log(Level.SEVERE, "Unable to save horizon config", ex);
         }
     }
@@ -86,9 +115,9 @@ public final class HorizonConfig {
     }
 
     public static void unregisterCommand(String name) {
-        name = name.toLowerCase(Locale.ENGLISH).trim();
-        MinecraftServer.getServer().server.getCommandMap().getKnownCommands().remove(name);
-        MinecraftServer.getServer().server.getCommandMap().getKnownCommands().remove("horizon:" + name);
+        String normalizedName = name.toLowerCase(Locale.ENGLISH).trim();
+        MinecraftServer.getServer().server.getCommandMap().getKnownCommands().remove(normalizedName);
+        MinecraftServer.getServer().server.getCommandMap().getKnownCommands().remove("horizon:" + normalizedName);
         MinecraftServer.getServer().server.syncCommands();
     }
 
@@ -115,6 +144,76 @@ public final class HorizonConfig {
         }
     )
     public static boolean vanillaHopper = false;
+
+    @GlobalConfig(
+        name = "disable-books",
+        category = {"features", "books"},
+        comment = {
+            "Prevents non-privileged players from editing books and quills.",
+            "Books are a common target for duping exploits; disabling editing preemptively",
+            "removes that attack surface. Players with the 'horizon.usebooks' permission",
+            "are still allowed to edit books."
+        }
+    )
+    public static boolean disableBooks = false;
+
+    @GlobalConfig(
+        name = "suffocation-optimization",
+        category = {"optimization", "entities"},
+        comment = {
+            "Optimizes the suffocation check by only running the expensive in-wall test",
+            "when the entity can actually take damage, and at most once per 10 ticks.",
+            "This is visually indistinguishable from vanilla for players.",
+            "Disable this if you rely on exact vanilla suffocation timing."
+        }
+    )
+    public static boolean suffocationOptimization = true;
+
+    @GlobalConfig(
+        name = "disable-method-profiler",
+        category = {"optimization"},
+        comment = {
+            "Disables Minecraft's method profiler when no profiling session is active.",
+            "Removes profiler overhead from the main tick loop. Spark and other external",
+            "profilers are unaffected."
+        }
+    )
+    public static boolean disableMethodProfiler = true;
+
+    @GlobalConfig(
+        name = "allow-end-crystal-respawn",
+        category = {"features", "end"},
+        comment = {
+            "Allows end crystals to respawn the ender dragon.",
+            "On servers that expect end crystal fights in the end dimension, disabling this",
+            "prevents the server from performing an expensive search whenever a player places",
+            "an end crystal."
+        }
+    )
+    public static boolean allowEndCrystalRespawn = true;
+
+    @GlobalConfig(
+        name = "max-loads-per-tick",
+        category = {"optimization", "projectile"},
+        verify = ConfigVerify.IntConfigVerify.class,
+        comment = {
+            "Maximum number of chunks that projectiles may synchronously load per tick.",
+            "Once the limit is reached, projectiles stop loading new chunks for the rest of the tick.",
+            "Set to 0 to prevent projectiles from synchronously loading chunks at all."
+        }
+    )
+    public static int maxProjectileLoadsPerTick = 10;
+
+    @GlobalConfig(
+        name = "max-loads-per-projectile",
+        category = {"optimization", "projectile"},
+        verify = ConfigVerify.IntConfigVerify.class,
+        comment = {
+            "Maximum number of chunks a single projectile may synchronously load during its lifetime.",
+            "Projectiles that exceed this limit are discarded."
+        }
+    )
+    public static int maxProjectileLoadsPerProjectile = 10;
 
     @GlobalConfig(
         name = "spectator-dont-get-advancement",
@@ -226,40 +325,6 @@ public final class HorizonConfig {
     @RemovedConfig(name = "use_virtual_thread_for_user_authenticator", category = {"utils"})
 
     @GlobalConfig(
-        name = "tt20-lag-compensation",
-        category = {"optimization", "tt20"},
-        comment = {
-            "Enables TT20 (tick time 20ms) lag compensation for fluid and block updates.",
-            "When the server TPS drops below 20, some game mechanics (fluids, redstone) slow down proportionally.",
-            "This feature compensates by running extra ticks for those mechanics to maintain normal behavior.",
-            "Enable sub-options (enable-for-water, enable-for-lava) to activate compensation per fluid type."
-        }
-    )
-    public static boolean tt20LagCompensation = false;
-
-    @GlobalConfig(
-        name = "enable-for-water",
-        category = {"optimization", "tt20"},
-        comment = {
-            "Apply TT20 lag compensation to water flow.",
-            "When the server lags, water will still spread at a normal rate relative to real time.",
-            "Requires tt20-lag-compensation to be enabled."
-        }
-    )
-    public static boolean tt20LagCompensationWater = false;
-
-    @GlobalConfig(
-        name = "enable-for-lava",
-        category = {"optimization", "tt20"},
-        comment = {
-            "Apply TT20 lag compensation to lava flow.",
-            "When the server lags, lava will still spread at a normal rate relative to real time.",
-            "Requires tt20-lag-compensation to be enabled."
-        }
-    )
-    public static boolean tt20LagCompensationLava = false;
-
-    @GlobalConfig(
         name = "no-chunk-load",
         category = {"features", "elytra-aeronautics"},
         comment = {
@@ -338,10 +403,10 @@ public final class HorizonConfig {
         comment = {
             "Region file format used to store world chunk data.",
             "MCA      - Standard Minecraft Anvil format (.mca). Compatible with all tools and editors.",
-            "LINEAR   - Custom linear format (.linear). Uses ZSTD/LZ4 compression per chunk,",
-            "           resulting in significantly smaller world files (typically 30-60% size reduction).",
-            "BUFFERED - Buffered sector format (.b_linear). Append-only NIO writes with ZSTD compression",
-            "           and XXHash32 per-chunk integrity checks. Auto-compacts on close and periodically.",
+            "LINEAR   - Leaves Linear format (.linear). ZSTD/LZ4 bucket compression with periodic async flushing,",
+            "           read/write locking and automatic idle-buffer unloading (typically 30-60% size reduction).",
+            "BUFFERED - Leaf Buffered Linear v3 format (.b_linear). Append-only WAL master file with ZSTD compression,",
+            "           LZ4 swap storage and XXHash32 per-chunk integrity checks; auto-compacts and migrates older formats.",
             "WARNING: Changing this value after world creation requires a full region file conversion.",
             "This setting is locked after the first server start."
         }
@@ -350,11 +415,8 @@ public final class HorizonConfig {
 
     private static class RegionFormatVerify extends ConfigVerify.EnumConfigVerify<EnumRegionFileExtension> {
         @Override
-        public String check(EnumRegionFileExtension old, EnumRegionFileExtension value) throws IllegalArgumentException {
-            if (value == null) {
-                throw new RuntimeException("Invalid region format: " + regionFormat);
-            }
-            return null;
+        public String check(EnumRegionFileExtension old, EnumRegionFileExtension value) {
+            return value == null ? "Invalid region format: null" : null;
         }
     }
 
@@ -374,12 +436,14 @@ public final class HorizonConfig {
     public static int linearCompressionLevel = 1;
 
     private static class LinearCompressVerify extends ConfigVerify.IntConfigVerify {
+        private static final int MIN_COMPRESSION_LEVEL = 1;
+        private static final int MAX_COMPRESSION_LEVEL = 22;
+
         @Override
-        public String check(Integer old, Integer value) throws IllegalArgumentException {
-            if (value < 1 || value > 23) {
-                MinecraftServer.LOGGER.error("Linear region compression level should be between 1 and 22 in config: {}", linearCompressionLevel);
-                MinecraftServer.LOGGER.error("Falling back to compression level 1.");
-                linearCompressionLevel = 1;
+        public String check(Integer old, Integer value) {
+            if (value == null || value < MIN_COMPRESSION_LEVEL || value > MAX_COMPRESSION_LEVEL) {
+                return "Linear region compression level must be between " + MIN_COMPRESSION_LEVEL
+                        + " and " + MAX_COMPRESSION_LEVEL + " (got " + value + ")";
             }
             return null;
         }
@@ -391,14 +455,28 @@ public final class HorizonConfig {
         lock = true,
         verify = ConfigVerify.IntConfigVerify.class,
         comment = {
-            "Number of worker threads in the Linear I/O thread pool.",
-            "These threads perform the actual disk writes for Linear region files.",
+            "Number of worker threads in the Buffered Linear I/O thread pool.",
+            "These threads perform the actual master-file syncs for Buffered Linear region files.",
             "Recommended: set to the number of physical disk spindles, or 2-4 for SSDs.",
             "Higher values improve throughput on fast storage but add overhead on HDDs.",
             "This setting is locked after the first server start."
         }
     )
     public static int linearIoThreadCount = 6;
+
+    @GlobalConfig(
+        name = "buffered-flush-delay-ms",
+        category = {"region", "buffered"},
+        lock = true,
+        verify = ConfigVerify.IntConfigVerify.class,
+        comment = {
+            "Delay in milliseconds after a write before Buffered Linear flushes dirty buckets to the master file.",
+            "Higher values batch more writes per WAL append and reduce I/O, at the cost of a larger crash window.",
+            "Default: 3000ms. The swap file is transient and is rebuilt on next start.",
+            "This setting is locked after the first server start."
+        }
+    )
+    public static int bufferedFlushDelayMs = 3000;
 
     @GlobalConfig(
         name = "io-flush-delay-ms",
@@ -419,8 +497,10 @@ public final class HorizonConfig {
         name = "use-virtual-thread",
         category = {"region", "linear"},
         comment = {
-            "Legacy option — has no effect with the current centralized flusher implementation.",
-            "Kept for configuration compatibility. May be repurposed or removed in a future version."
+            "Use virtual threads for the Linear region flush worker pool.",
+            "When enabled, each flush task gets a lightweight virtual thread.",
+            "Disable to use a fixed platform thread pool sized by flush-max-threads.",
+            "Requires a server restart to take effect."
         }
     )
     public static boolean linearUseVirtualThread = true;
@@ -431,21 +511,61 @@ public final class HorizonConfig {
         lock = true,
         verify = ConfigVerify.IntConfigVerify.class,
         comment = {
-            "Maximum number of threads used concurrently to flush (write) Linear region files.",
-            "Negative values are relative to the available processor count: e.g. -2 means (cpus - 2).",
-            "0 or 1 means single-threaded flushing.",
-            "Increasing this can improve flush throughput on multi-core systems with fast storage.",
+            "Maximum number of platform threads used concurrently to flush Linear region files.",
+            "Ignored when use-virtual-thread is enabled.",
+            "Values <= 0 are relative to the available processor count: e.g. -2 means (cpus - 2).",
+            "Default: 6.",
             "This setting is locked after the first server start."
         }
     )
-    public static int linearFlushThreads = 1;
+    public static int linearFlushThreads = 6;
+
+    @GlobalConfig(
+        name = "max-flush-per-run",
+        category = {"region", "linear"},
+        lock = true,
+        verify = ConfigVerify.IntConfigVerify.class,
+        comment = {
+            "Maximum number of queued Linear region flush tasks dispatched per scheduler tick.",
+            "Limits I/O bursts while still batching multiple dirty regions per run.",
+            "Default: 256.",
+            "This setting is locked after the first server start."
+        }
+    )
+    public static int linearMaxFlushPerRun = 256;
+
+    @GlobalConfig(
+        name = "region-unload-idle-ms",
+        category = {"region", "linear"},
+        lock = true,
+        verify = ConfigVerify.IntConfigVerify.class,
+        comment = {
+            "Unload an idle Linear region file's in-memory buffers after this many milliseconds without access.",
+            "The buffers are flushed to disk before unloading; they are reloaded on the next access.",
+            "Default: 600000ms (10 minutes). Set to <= 0 to keep buffers loaded forever.",
+            "This setting is locked after the first server start."
+        }
+    )
+    public static int linearRegionUnloadIdleMs = 600000;
+
+    @GlobalConfig(
+        name = "region-unload-check-interval-ms",
+        category = {"region", "linear"},
+        lock = true,
+        verify = ConfigVerify.IntConfigVerify.class,
+        comment = {
+            "Interval in milliseconds between checks for idle Linear region files.",
+            "Default: 30000ms (30 seconds).",
+            "This setting is locked after the first server start."
+        }
+    )
+    public static int linearRegionUnloadCheckIntervalMs = 30000;
 
     public static int getLinearFlushThreads() {
-        if (linearFlushThreads < 0) {
-            return Math.max(Runtime.getRuntime().availableProcessors() + linearFlushThreads, 1);
-        } else {
-            return Math.max(linearFlushThreads, 1);
-        }
+        int configured = linearFlushThreads <= 0
+                ? Runtime.getRuntime().availableProcessors() + linearFlushThreads
+                : linearFlushThreads;
+        return Math.max(configured, 1);
     }
     // Horizon end - region
 
@@ -565,7 +685,7 @@ public final class HorizonConfig {
             "Requires xaeromap-enable to be true."
         }
     )
-    public static int xaeroMapServerID = new Random().nextInt();
+    public static int xaeroMapServerID = ThreadLocalRandom.current().nextInt();
 
     // JourneyMap
     @GlobalConfig(
@@ -631,11 +751,10 @@ public final class HorizonConfig {
 
     public static class SyncmaticaVerify extends ConfigVerify.BooleanConfigVerify {
         @Override
-        public String check(Boolean old, Boolean value) {
-            if (value) {
+        public void runAfterLoader(Boolean value) {
+            if (Boolean.TRUE.equals(value)) {
                 SyncmaticaProtocol.init(true);
             }
-            return null;
         }
     }
     // Horizon end - protocols
@@ -656,12 +775,11 @@ public final class HorizonConfig {
 
     public static class ExtraYggdrasilServiceVerify extends ConfigVerify.BooleanConfigVerify {
         @Override
-        public String check(Boolean old, Boolean value) {
-            if (value) {
+        public void runAfterLoader(Boolean value) {
+            if (Boolean.TRUE.equals(value)) {
                 HorizonLogger.LOGGER.warning("extra-yggdrasil-service is an unofficial support. Enabling it may cause data security problems!");
                 GlobalConfiguration.get().unsupportedSettings.performUsernameValidation = true; // always check username
             }
-            return null;
         }
     }
 
@@ -695,23 +813,42 @@ public final class HorizonConfig {
     public static class ExtraYggdrasilUrlsValidator extends ConfigVerify.ListConfigVerify {
         @Override
         public String check(List<?> old, List<?> value) {
-            HorizonMinecraftSessionService.initExtraYggdrasilList(serviceList);
+            if (value == null) {
+                return "Yggdrasil service URL list cannot be null";
+            }
+            for (Object entry : value) {
+                if (!(entry instanceof String url)) {
+                    return "Yggdrasil service URLs must be non-empty strings";
+                }
+                if (url.isBlank()) {
+                    return "Yggdrasil service URLs must be non-empty strings";
+                }
+                try {
+                    URI uri = new URI(url.trim());
+                    if (!"https".equalsIgnoreCase(uri.getScheme())
+                            || uri.getHost() == null || uri.getHost().isBlank()) {
+                        return "Yggdrasil service URL must be a valid HTTPS URL: " + url;
+                    }
+                } catch (URISyntaxException e) {
+                    return "Invalid Yggdrasil service URL: " + url;
+                }
+            }
             return null;
         }
-    }
 
-    @GlobalConfig(
-        name = "async-chunk-send",
-        category = {"optimization"},
-        comment = {
-            "Send chunk data to players asynchronously from a separate I/O thread.",
-            "Reduces main thread overhead when many players are loading chunks simultaneously",
-            "(e.g. on join, teleport, or fast travel).",
-            "May improve TPS on servers with many concurrent chunk loads.",
-            "Disable if you encounter chunk desync issues or plugin compatibility problems."
+        @Override
+        public void runAfterLoader(List<?> value) {
+            List<String> urls = new ArrayList<>();
+            if (value != null) {
+                for (Object entry : value) {
+                    if (entry instanceof String url && !url.isBlank()) {
+                        urls.add(url.trim());
+                    }
+                }
+            }
+            HorizonMinecraftSessionService.initExtraYggdrasilList(List.copyOf(urls));
         }
-    )
-    public static boolean AsyncChunkSend = false;
+    }
 
     @GlobalConfig(
         name = "sentry-dsn",
@@ -740,22 +877,22 @@ public final class HorizonConfig {
 
     public static class SentryDsnVerify extends ConfigVerify.StringConfigVerify {
         @Override
-        public String check(String old, String value) {
+        public void runAfterLoader(String value) {
             String sentryEnvironment = System.getenv("SENTRY_DSN");
-            String finalDsn = sentryEnvironment != null ? sentryEnvironment : value;
+            String finalDsn = sentryEnvironment != null && !sentryEnvironment.isBlank()
+                    ? sentryEnvironment
+                    : value;
             sentryDsn = finalDsn;
             if (finalDsn != null && !finalDsn.isBlank()) {
                 try {
                     SentryManager.init(org.apache.logging.log4j.Level.WARN);
                     HorizonLogger.LOGGER.info("Sentry initialized with DSN");
-                } catch (Exception ex) {
+                } catch (RuntimeException ex) {
                     HorizonLogger.LOGGER.warning("Failed to initialize Sentry", ex);
-                    return "Failed to initialize Sentry: " + ex.getMessage();
                 }
             } else {
                 HorizonLogger.LOGGER.info("Sentry disabled (no DSN provided)");
             }
-            return null;
         }
     }
 
@@ -766,19 +903,45 @@ public final class HorizonConfig {
             "Enable the obfuscation detection system for loaded plugins.",
             "When enabled, Horizon analyzes plugin JAR files at load time and flags those",
             "that show signs of code obfuscation (suspicious class names, encrypted strings, anti-debug, etc.).",
-            "Suspicious plugins are logged as warnings. Thresholds below control sensitivity."
+            "Suspicious plugins are logged as warnings. Thresholds below control sensitivity.",
+            "Set auto-disable-suspicious-plugins to block detected plugins instead of only warning."
         }
     )
     public static boolean obfuscationDetectionEnabled = true;
+
+    @GlobalConfig(
+        name = "auto-disable-suspicious-plugins",
+        category = {"security", "obfuscation-detection"},
+        comment = {
+            "Automatically block suspicious/obfuscated plugins detected at load time.",
+            "When enabled, a plugin that triggers detection is not initialized and is reported as invalid.",
+            "Disabled by default to avoid breaking legitimate protected or obfuscated plugins; check warnings first."
+        }
+    )
+    public static boolean obfuscationAutoDisable = false;
+
+    @GlobalConfig(
+        name = "score-threshold",
+        category = {"security", "obfuscation-detection"},
+        verify = ScoreVerify.class,
+        comment = {
+            "Minimum weighted obfuscation confidence score required to flag a plugin.",
+            "Range: 0.0 to 100.0. Lower = more sensitive. Default: 35.0.",
+            "Signals are weighted and combined: class/member renaming, encoded strings,",
+            "anti-analysis APIs, control-flow/arithmetic obfuscation, crypto usage and JAR anomalies.",
+            "A single weak signal is normally not enough; two correlated signals or a strong anomaly can flag a plugin."
+        }
+    )
+    public static double obfuscationScoreThreshold = 35.0;
 
     @GlobalConfig(
         name = "suspicious-name-threshold",
         category = {"security", "obfuscation-detection"},
         verify = ThresholdVerify.class,
         comment = {
-            "Fraction of class names that must look 'suspicious' (short, random-looking) to flag the plugin.",
+            "Fraction of class names that must look 'suspicious' (short, sequential, random-looking or in single-letter packages).",
             "Range: 0.0 to 1.0. Lower = more sensitive. Default: 0.30 (30% of classes).",
-            "Suspicious names are typically single letters or short random strings used by obfuscators."
+            "Suspicious names are typically single letters, numbered sequences or short random strings used by obfuscators."
         }
     )
     public static double suspiciousNameThreshold = 0.30;
@@ -800,9 +963,9 @@ public final class HorizonConfig {
         category = {"security", "obfuscation-detection"},
         verify = ThresholdVerify.class,
         comment = {
-            "Threshold for detecting advanced obfuscation techniques (control-flow, string encryption combos).",
-            "Range: 0.0 to 1.0. Default: 0.10 (10% of classes showing advanced patterns).",
-            "Lower this value to catch more sophisticated obfuscators at the cost of more false positives."
+            "Fraction of classes with advanced naming anomalies (confusable/homoglyph names, non-ASCII names, sequential names).",
+            "Range: 0.0 to 1.0. Default: 0.10 (10% of classes).",
+            "Lower this value to catch more sophisticated name obfuscation at the cost of more false positives."
         }
     )
     public static double advancedObfuscationThreshold = 0.10;
@@ -812,8 +975,8 @@ public final class HorizonConfig {
         category = {"security", "obfuscation-detection"},
         verify = ThresholdVerify.class,
         comment = {
-            "Fraction of string constants that appear encrypted or encoded (base64, hex blobs, etc.).",
-            "Range: 0.0 to 1.0. Default: 0.15 (15% of string literals look encrypted).",
+            "Fraction of encoded/encrypted string constants, string-decryption routines or large obfuscated initializers.",
+            "Range: 0.0 to 1.0. Default: 0.15 (15% of strings or classes).",
             "String encryption is commonly used to hide malicious URLs, commands, or payloads."
         }
     )
@@ -837,9 +1000,10 @@ public final class HorizonConfig {
         category = {"security", "obfuscation-detection"},
         verify = ThresholdVerify.class,
         comment = {
-            "Fraction of fields/methods using unusual access modifier patterns typical of obfuscators.",
-            "Range: 0.0 to 1.0. Default: 0.25 (25% of members).",
-            "Obfuscators often make everything public or apply synthetic flags to confuse decompilers."
+            "Fraction of classes with an unusually high share of synthetic/bridge members.",
+            "Range: 0.0 to 1.0. Default: 0.25 (25% of classes).",
+            "Obfuscators often apply synthetic flags to normal fields/methods to confuse decompilers;",
+            "compiler-generated lambda/accessor names are ignored to avoid false positives."
         }
     )
     public static double accessObfuscationThreshold = 0.25;
@@ -861,13 +1025,37 @@ public final class HorizonConfig {
         category = {"security", "obfuscation-detection"},
         verify = ThresholdVerify.class,
         comment = {
-            "Fraction of classes referencing cryptographic APIs (javax.crypto, etc.) suspiciously.",
+            "Fraction of classes referencing high-risk cryptographic APIs (javax.crypto, key generation).",
             "Range: 0.0 to 1.0. Default: 0.10 (10% of classes).",
-            "Some crypto usage is legitimate (e.g. hashing passwords), but high ratios combined",
-            "with other signals can indicate payload encryption or C2 communication."
+            "Plain MessageDigest hashing and Base64 codecs are not counted; Cipher/SecretKeySpec usage",
+            "combined with encrypted strings can indicate payload decryption or C2 communication."
         }
     )
     public static double cryptoUsageThreshold = 0.10;
+
+    @GlobalConfig(
+        name = "member-name-threshold",
+        category = {"security", "obfuscation-detection"},
+        verify = ThresholdVerify.class,
+        comment = {
+            "Fraction of non-compiler-generated method names that are very short (1-2 characters).",
+            "Range: 0.0 to 1.0. Default: 0.35 (35% of methods).",
+            "Method renaming is a strong obfuscation indicator; constructors, lambdas and Kotlin default helpers are ignored."
+        }
+    )
+    public static double memberNameThreshold = 0.35;
+
+    @GlobalConfig(
+        name = "control-flow-threshold",
+        category = {"security", "obfuscation-detection"},
+        verify = ThresholdVerify.class,
+        comment = {
+            "Fraction of classes containing methods with suspiciously dense jump/goto control flow.",
+            "Range: 0.0 to 1.0. Default: 0.30 (30% of classes).",
+            "Opaque predicates and flattened control flow often produce many jumps and gotos in small methods."
+        }
+    )
+    public static double controlFlowThreshold = 0.30;
 
     @GlobalConfig(
         name = "small-plugin-short-name-threshold",
@@ -896,11 +1084,36 @@ public final class HorizonConfig {
     public static int minimumClassesForLargePlugin = 10;
 
     public static class ThresholdVerify extends ConfigVerify.DoubleConfigVerify {
+        private static final double MIN_THRESHOLD = 0.0;
+        private static final double MAX_THRESHOLD = 1.0;
+
         @Override
         public String check(Double old, Double value) {
-            if (value < 0.0 || value > 1.0) {
-                HorizonLogger.LOGGER.warning("Obfuscation detection threshold must be between 0.0 and 1.0. Falling back to default.");
-                return "Threshold must be between 0.0 and 1.0";
+            String baseCheck = super.check(old, value);
+            if (baseCheck != null) {
+                return baseCheck;
+            }
+            if (value < MIN_THRESHOLD || value > MAX_THRESHOLD) {
+                return "Obfuscation detection threshold must be between " + MIN_THRESHOLD
+                        + " and " + MAX_THRESHOLD + " (got " + value + ")";
+            }
+            return null;
+        }
+    }
+
+    public static class ScoreVerify extends ConfigVerify.DoubleConfigVerify {
+        private static final double MIN_SCORE = 0.0;
+        private static final double MAX_SCORE = 100.0;
+
+        @Override
+        public String check(Double old, Double value) {
+            String baseCheck = super.check(old, value);
+            if (baseCheck != null) {
+                return baseCheck;
+            }
+            if (value < MIN_SCORE || value > MAX_SCORE) {
+                return "Obfuscation score threshold must be between " + MIN_SCORE
+                        + " and " + MAX_SCORE + " (got " + value + ")";
             }
             return null;
         }

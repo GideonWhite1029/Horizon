@@ -1,0 +1,174 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GideonWhite1029 <gideonwhite1029@gmail.com>
+Date: Mon, 20 Jan 2025 23:20:26 +0300
+Subject: [PATCH] Secure Seed Command
+
+Original license: MIT
+Original project: https://github.com/Winds-Studio/Leaf
+
+diff --git a/net/minecraft/server/commands/SeedCommand.java b/net/minecraft/server/commands/SeedCommand.java
+index f49a45afd4a8e37534de9c0b720beb8eb3622b7a..a346c08391e0071a4314cbf3b0322544faea1038 100644
+--- a/net/minecraft/server/commands/SeedCommand.java
++++ b/net/minecraft/server/commands/SeedCommand.java
+@@ -16,6 +16,14 @@ public class SeedCommand {
+                     long seed = c.getSource().getLevel().getSeed();
+                     Component seedText = ComponentUtils.copyOnClickText(String.valueOf(seed));
+                     c.getSource().sendSuccess(() -> Component.translatable("commands.seed.success", seedText), false);
++                    // Horizon start - Secure Seed Command
++                    if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                        && Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS).test(c.getSource())) {
++                        dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(c.getSource().getLevel());
++                        String featureSeed = dev.gideonwhite1029.horizon.matter.Globals.seedToString(dev.gideonwhite1029.horizon.matter.Globals.worldSeed);
++                        c.getSource().sendSuccess(() -> Component.literal("Feature seed: ").append(ComponentUtils.copyOnClickText(featureSeed)), false);
++                    }
++                    // Horizon end - Secure Seed Command
+                     return (int)seed;
+                 })
+         );
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/MineshaftStructure.java b/net/minecraft/world/level/levelgen/structure/structures/MineshaftStructure.java
+index df1ae151b0d0d281e86734087098368ab3b85d3e..97d59bc113ad87fefeb2e9a41fa06b7cc6240128 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/MineshaftStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/MineshaftStructure.java
+@@ -34,7 +34,12 @@ public class MineshaftStructure extends Structure {
+ 
+     @Override
+     public Optional<Structure.GenerationStub> findGenerationPoint(final Structure.GenerationContext context) {
+-        context.random().nextDouble();
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.MINESHAFT_FEATURE, 0)
++                : context.random();
++        if (!dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) random.nextDouble(); // vanilla compat
++        // Horizon end - Feature Secure Seed
+         ChunkPos chunkPos = context.chunkPos();
+         BlockPos startPos = new BlockPos(chunkPos.getMiddleBlockX(), 50, chunkPos.getMinBlockZ());
+         StructurePiecesBuilder mineshaftPiecesBuilder = new StructurePiecesBuilder();
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/NetherFortressStructure.java b/net/minecraft/world/level/levelgen/structure/structures/NetherFortressStructure.java
+index 998ecdb46099ed541b1d4d5d936f97801ee12d62..6509ca1bb87bd5870f6deef0e479915a2c12085d 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/NetherFortressStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/NetherFortressStructure.java
+@@ -10,6 +10,7 @@ import net.minecraft.util.valueproviders.UniformInt;
+ import net.minecraft.world.entity.EntityTypes;
+ import net.minecraft.world.level.ChunkPos;
+ import net.minecraft.world.level.biome.MobSpawnSettings;
++import net.minecraft.world.level.levelgen.WorldgenRandom;
+ import net.minecraft.world.level.levelgen.structure.Structure;
+ import net.minecraft.world.level.levelgen.structure.StructurePiece;
+ import net.minecraft.world.level.levelgen.structure.StructureType;
+@@ -31,6 +32,11 @@ public class NetherFortressStructure extends Structure {
+ 
+     @Override
+     public Optional<Structure.GenerationStub> findGenerationPoint(final Structure.GenerationContext context) {
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.NETHER_FORTRESS_FEATURE, 0)
++                : context.random();
++        // Horizon end - Feature Secure Seed
+         ChunkPos chunkPos = context.chunkPos();
+         BlockPos startPos = new BlockPos(chunkPos.getMinBlockX(), 64, chunkPos.getMinBlockZ());
+         return Optional.of(new Structure.GenerationStub(startPos, builder -> generatePieces(builder, context)));
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/NetherFossilStructure.java b/net/minecraft/world/level/levelgen/structure/structures/NetherFossilStructure.java
+index c84e8228eea8ae479db05af4c3a755bf3c21b1fb..b7e282cd807117f74ab4ace7357a020da5ebf83c 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/NetherFossilStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/NetherFossilStructure.java
+@@ -24,7 +24,11 @@ public class NetherFossilStructure extends Structure {
+ 
+     @Override
+     public Optional<Structure.GenerationStub> findGenerationPoint(final Structure.GenerationContext context) {
+-        WorldgenRandom random = context.random();
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.NETHER_FOSSIL_FEATURE, 0)
++                : context.random();
++        // Horizon end - Feature Secure Seed
+         int blockX = context.chunkPos().getMinBlockX() + random.nextInt(16);
+         int blockZ = context.chunkPos().getMinBlockZ() + random.nextInt(16);
+         int seaLevel = context.chunkGenerator().getSeaLevel();
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java b/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java
+index 9c9cde72f802469d58ac2e436b43f4debf14983c..233530f26d7dc9b0bd534bb99b3c438b4ba88399 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java
+@@ -48,12 +48,24 @@ public class OceanMonumentStructure extends Structure {
+     }
+ 
+     private static void generatePieces(final StructurePiecesBuilder builder, final Structure.GenerationContext context) {
+-        builder.addPiece(createTopPiece(context.chunkPos(), context.random()));
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.OCEAN_MONUMENT_FEATURE, 0)
++                : context.random();
++        // Horizon end - Feature Secure Seed
++        builder.addPiece(createTopPiece(context.chunkPos(), random));
+     }
+ 
+     public static PiecesContainer regeneratePiecesAfterLoad(final ChunkPos chunkPos, final long seed, final PiecesContainer savedPieces) {
+-        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
+-        random.setLargeFeatureSeed(seed, chunkPos.x(), chunkPos.z());
++        // Horizon start - Feature Secure Seed
++        final WorldgenRandom random;
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            random = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(chunkPos.x(), chunkPos.z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.OCEAN_MONUMENT_FEATURE, 0);
++        } else {
++            random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
++            random.setLargeFeatureSeed(seed, chunkPos.x(), chunkPos.z());
++        }
++        // Horizon end - Feature Secure Seed
+         StructurePiece oldTopPiece = savedPieces.pieces().getFirst();
+         BoundingBox oldBoundingBox = oldTopPiece.getBoundingBox();
+         int west = oldBoundingBox.minX();
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/RuinedPortalStructure.java b/net/minecraft/world/level/levelgen/structure/structures/RuinedPortalStructure.java
+index 895391d6249cfe0bebf73a95dd0da6b2201ace2c..7c9a6db7d78a41be22be92eab122260b6d46ba74 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/RuinedPortalStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/RuinedPortalStructure.java
+@@ -62,7 +62,11 @@ public class RuinedPortalStructure extends Structure {
+ 
+     @Override
+     public Optional<Structure.GenerationStub> findGenerationPoint(final Structure.GenerationContext context) {
+-        WorldgenRandom random = context.random();
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.RUINED_PORTAL_FEATURE, 0)
++            : context.random();
++        // Horizon end - Feature Secure Seed
+         RuinedPortalStructure.Setup chosenSetup = null;
+         if (this.setups.size() > 1) {
+             float total = 0.0F;
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/StrongholdStructure.java b/net/minecraft/world/level/levelgen/structure/structures/StrongholdStructure.java
+index 370673d455386b7db5da8f71713fee30117e5989..fd3b830f0225080bebfa8be668c848cff9a35cbe 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/StrongholdStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/StrongholdStructure.java
+@@ -26,7 +26,15 @@ public class StrongholdStructure extends Structure {
+         StrongholdPieces.StartPiece startRoom;
+         do {
+             builder.clear();
+-            context.random().setLargeFeatureSeed(context.seed() + tries++, context.chunkPos().x(), context.chunkPos().z());
++            // Horizon start - Feature Secure Seed
++            if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                && context.random() instanceof dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom cryptoRandom) {
++                cryptoRandom.setSecureSeed(context.chunkPos().x(), context.chunkPos().z(),
++                    dev.gideonwhite1029.horizon.matter.Globals.Salt.GENERATE_FEATURE, context.seed() + tries++);
++            } else {
++                context.random().setLargeFeatureSeed(context.seed() + tries++, context.chunkPos().x(), context.chunkPos().z());
++            }
++            // Horizon end - Feature Secure Seed
+             StrongholdPieces.resetPieces();
+             startRoom = new StrongholdPieces.StartPiece(context.random(), context.chunkPos().getBlockX(2), context.chunkPos().getBlockZ(2));
+             builder.addPiece(startRoom);
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/WoodlandMansionStructure.java b/net/minecraft/world/level/levelgen/structure/structures/WoodlandMansionStructure.java
+index 7b227d397259d30c37a76a8e0cc6f1189c69cb96..e8bea26ed96b55aff168a6c947281f1a80b8f598 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/WoodlandMansionStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/WoodlandMansionStructure.java
+@@ -36,7 +36,12 @@ public class WoodlandMansionStructure extends Structure {
+             return Optional.empty();
+         }
+ 
+-        Rotation rotation = Rotation.getRandom(context.random());
++        // Horizon start - Feature Secure Seed
++        final net.minecraft.world.level.levelgen.WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.WOODLAND_MANSION_FEATURE, 0)
++            : context.random();
++        Rotation rotation = Rotation.getRandom(random);
++        // Horizon end - Feature Secure Seed
+         BlockPos startPos = this.getLowestYIn5by5Box(context, blockX, blockZ, rotation);
+         return startPos.getY() < 60
+             ? Optional.empty()

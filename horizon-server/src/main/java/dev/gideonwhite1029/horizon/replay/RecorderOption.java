@@ -6,12 +6,16 @@ import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Objects;
 
+/**
+ * Options controlling replay recording. Kept as a mutable DTO for API compatibility.
+ */
 public class RecorderOption {
 
     public int recordDistance = -1;
     public String serverName = "Horizon";
-    public RecordWeather forceWeather = null;
+    public RecordWeather forceWeather;
     public int forceDayTime = -1;
     public boolean ignoreChat = false;
     public boolean ignoreItem = false;
@@ -24,9 +28,8 @@ public class RecorderOption {
 
     @NotNull
     public static RecorderOption createFromBukkit(@NotNull BukkitRecorderOption bukkitRecorderOption) {
+        Objects.requireNonNull(bukkitRecorderOption, "bukkitRecorderOption");
         RecorderOption recorderOption = new RecorderOption();
-        // recorderOption.recordDistance = bukkitRecorderOption.recordDistance;
-        // recorderOption.ignoreItem = bukkitRecorderOption.ignoreItem;
         recorderOption.serverName = bukkitRecorderOption.serverName;
         recorderOption.ignoreChat = bukkitRecorderOption.ignoreChat;
         recorderOption.forceDayTime = bukkitRecorderOption.forceDayTime;

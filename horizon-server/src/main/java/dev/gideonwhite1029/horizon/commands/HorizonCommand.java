@@ -4,7 +4,6 @@ import dev.gideonwhite1029.horizon.commands.subcommands.ConfigCommand;
 import dev.gideonwhite1029.horizon.commands.subcommands.ReloadCommand;
 import io.papermc.paper.command.CommandUtil;
 import it.unimi.dsi.fastutil.Pair;
-import net.minecraft.util.Util;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
@@ -18,7 +17,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,17 +29,19 @@ import static net.kyori.adventure.text.format.NamedTextColor.RED;
 
 public final class HorizonCommand extends Command {
     static final String BASE_PERM = "bukkit.command.horizon.";
-    // subcommand label -> subcommand
-    private static final Map<String, HorizonSubcommand> SUBCOMMANDS = Util.make(() -> {
-        final Map<Set<String>, HorizonSubcommand> commands = new HashMap<>();
-        commands.put(Set.of("config"), new ConfigCommand());
-        commands.put(Set.of("reload"), new ReloadCommand());
+    // subcommand label -> subcommand, with deterministic iteration order
+    private static final Map<String, HorizonSubcommand> SUBCOMMANDS = createSubcommands();
+    private static final Set<String> COMPLETABLE_SUBCOMMANDS = SUBCOMMANDS.entrySet().stream()
+            .filter(entry -> entry.getValue().tabCompletes())
+            .map(Map.Entry::getKey)
+            .collect(Collectors.toUnmodifiableSet());
 
-        return commands.entrySet().stream()
-                .flatMap(entry -> entry.getKey().stream().map(s -> Map.entry(s, entry.getValue())))
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-    });
-    private static final Set<String> COMPLETABLE_SUBCOMMANDS = SUBCOMMANDS.entrySet().stream().filter(entry -> entry.getValue().tabCompletes()).map(Map.Entry::getKey).collect(Collectors.toSet());
+    private static Map<String, HorizonSubcommand> createSubcommands() {
+        Map<String, HorizonSubcommand> commands = new LinkedHashMap<>();
+        commands.put("config", new ConfigCommand());
+        commands.put("reload", new ReloadCommand());
+        return Collections.unmodifiableMap(commands);
+    }
 
     public HorizonCommand(final String name) {
         super(name);
@@ -66,10 +67,11 @@ public final class HorizonCommand extends Command {
         return false;
     }
 
-    @NotNull
-
     @Override
-    public List<String> tabComplete(final @NotNull CommandSender sender, final @NotNull String alias, final String[] args, final @Nullable Location location) throws IllegalArgumentException {
+    public List<String> tabComplete(final @NotNull CommandSender sender,
+                                    final @NotNull String alias,
+                                    final String[] args,
+                                    final @Nullable Location location) throws IllegalArgumentException {
         if (args.length <= 1) {
             return CommandUtil.getListMatchingLast(sender, args, COMPLETABLE_SUBCOMMANDS);
         }
@@ -83,20 +85,22 @@ public final class HorizonCommand extends Command {
     }
 
     @Override
-    public boolean execute(final @NotNull CommandSender sender, final @NotNull String commandLabel, final String[] args) {
+    public boolean execute(final @NotNull CommandSender sender,
+                           final @NotNull String commandLabel,
+                           final String[] args) {
         if (!testPermission(sender)) {
             return true;
         }
 
         if (args.length == 0) {
             sender.sendMessage(text("Usage: " + this.usageMessage, RED));
-            return false;
+            return true;
         }
         final Pair<String, HorizonSubcommand> subCommand = resolveCommand(args[0]);
 
         if (subCommand == null) {
             sender.sendMessage(text("Usage: " + this.usageMessage, RED));
-            return false;
+            return true;
         }
 
         if (!testPermission(sender, subCommand.first())) {
@@ -108,7 +112,7 @@ public final class HorizonCommand extends Command {
 
     @Nullable
     private static Pair<String, HorizonSubcommand> resolveCommand(String label) {
-        label = label.toLowerCase(Locale.ENGLISH);
+        label = label.trim().toLowerCase(Locale.ROOT);
         HorizonSubcommand subCommand = SUBCOMMANDS.get(label);
 
         if (subCommand != null) {

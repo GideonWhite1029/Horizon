@@ -1,0 +1,30 @@
+--- a/.checkstyle/ignored_directories.txt
++++ b/.checkstyle/ignored_directories.txt
+@@ -233,3 +_,27 @@
+ purpur-server/src/main/java/org/purpurmc/purpur/item/
+ purpur-server/src/main/java/org/purpurmc/purpur/network/
+ purpur-server/src/main/java/org/purpurmc/purpur/controller/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/bot/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/commands/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/commands/subcommands/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/config/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/entity/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/matter/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/core/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/core/invoker/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/rei/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/rei/display/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/rei/ingredient/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/rei/payload/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/rei/transfer/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/rei/transfer/slot/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/syncmatica/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/protocol/syncmatica/exchange/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/region/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/replay/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/util/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/util/sentry/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/util/spark/
++horizon-server/src/main/java/dev/gideonwhite1029/horizon/yggdrasil/

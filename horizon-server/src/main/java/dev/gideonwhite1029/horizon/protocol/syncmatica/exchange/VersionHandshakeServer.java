@@ -23,7 +23,7 @@ public class VersionHandshakeServer extends FeatureExchange {
     @Override
     public void handle(final @NotNull Identifier id, final FriendlyByteBuf packetBuf) {
         if (id.equals(PacketType.REGISTER_VERSION.identifier)) {
-            String partnerVersion = packetBuf.readUtf(32767);
+            final String partnerVersion = packetBuf.readUtf(32767);
             if (partnerVersion.equals("0.0.1")) {
                 close(false);
                 return;
@@ -38,16 +38,15 @@ public class VersionHandshakeServer extends FeatureExchange {
         } else {
             super.handle(id, packetBuf);
         }
-
     }
 
     @Override
     public void onFeatureSetReceive() {
         final FriendlyByteBuf newBuf = new FriendlyByteBuf(Unpooled.buffer());
-        final Collection<ServerPlacement> l = SyncmaticaProtocol.getSyncmaticManager().getAll();
-        newBuf.writeInt(l.size());
-        for (final ServerPlacement p : l) {
-            CommunicationManager.putMetaData(p, newBuf, getPartner());
+        final Collection<ServerPlacement> placements = SyncmaticaProtocol.getSyncmaticManager().getAll();
+        newBuf.writeInt(placements.size());
+        for (final ServerPlacement placement : placements) {
+            CommunicationManager.putMetaData(placement, newBuf, getPartner());
         }
         getPartner().sendPacket(PacketType.CONFIRM_USER.identifier, newBuf);
         succeed();

@@ -22,6 +22,8 @@ public class CustomDisplay extends CraftingDisplay {
         CustomDisplay::of
     );
     private static final Identifier SERIALIZER_ID = Identifier.tryBuild("minecraft", "default/crafting/custom");
+    private static final int GRID_COLUMNS = 3;
+    private static final int GRID_SLOTS = GRID_COLUMNS * GRID_COLUMNS;
     private final int width;
     private final int height;
 
@@ -30,19 +32,17 @@ public class CustomDisplay extends CraftingDisplay {
      */
     public CustomDisplay(@NotNull List<EntryIngredient> inputs, @NotNull List<EntryIngredient> outputs, @NotNull Identifier location) {
         super(inputs, outputs, location);
-        BitSet row = new BitSet(3);
-        BitSet column = new BitSet(3);
-        for (int i = 0; i < 9; i++) {
-            if (i < inputs.size()) {
-                EntryIngredient stacks = inputs.get(i);
-                if (stacks.stream().anyMatch(stack -> !stack.isEmpty())) {
-                    row.set((i - (i % 3)) / 3);
-                    column.set(i % 3);
-                }
+        final BitSet rows = new BitSet(GRID_COLUMNS);
+        final BitSet columns = new BitSet(GRID_COLUMNS);
+        for (int i = 0; i < GRID_SLOTS && i < inputs.size(); i++) {
+            final EntryIngredient stacks = inputs.get(i);
+            if (stacks.stream().anyMatch(stack -> !stack.isEmpty())) {
+                rows.set(i / GRID_COLUMNS);
+                columns.set(i % GRID_COLUMNS);
             }
         }
-        this.width = column.cardinality();
-        this.height = row.cardinality();
+        this.width = columns.cardinality();
+        this.height = rows.cardinality();
     }
 
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
@@ -65,6 +65,7 @@ public class CustomDisplay extends CraftingDisplay {
         return SERIALIZER_ID;
     }
 
+    @Override
     public StreamCodec<RegistryFriendlyByteBuf, CustomDisplay> streamCodec() {
         return CODEC;
     }

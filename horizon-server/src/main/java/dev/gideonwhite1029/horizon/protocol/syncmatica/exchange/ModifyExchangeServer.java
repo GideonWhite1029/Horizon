@@ -1,5 +1,6 @@
 package dev.gideonwhite1029.horizon.protocol.syncmatica.exchange;
 
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import dev.gideonwhite1029.horizon.protocol.syncmatica.*;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -11,7 +12,7 @@ import java.util.UUID;
 public class ModifyExchangeServer extends AbstractExchange {
 
     private final ServerPlacement placement;
-    UUID placementId;
+    private final UUID placementId;
 
     public ModifyExchangeServer(final UUID placeId, final ExchangeTarget partner) {
         super(partner);
@@ -21,7 +22,9 @@ public class ModifyExchangeServer extends AbstractExchange {
 
     @Override
     public boolean checkPacket(final @NotNull Identifier id, final FriendlyByteBuf packetBuf) {
-        if (placement == null) return false;
+        if (placement == null) {
+            return false;
+        }
         return id.equals(PacketType.MODIFY_FINISH.identifier) && checkUUID(packetBuf, placement.getId());
     }
 
@@ -29,26 +32,32 @@ public class ModifyExchangeServer extends AbstractExchange {
     public void handle(final @NotNull Identifier id, final @NotNull FriendlyByteBuf packetBuf) {
         packetBuf.readUUID();
         if (id.equals(PacketType.MODIFY_FINISH.identifier)) {
-            CommunicationManager.receivePositionData(placement, packetBuf, getPartner());
-            final PlayerIdentifier identifier = SyncmaticaProtocol.getPlayerIdentifierProvider().createOrGet(
-                getPartner()
-            );
-            placement.setLastModifiedBy(identifier);
-            SyncmaticaProtocol.getSyncmaticManager().updateServerPlacement();
-            succeed();
+            try {
+                CommunicationManager.receivePositionData(placement, packetBuf, getPartner());
+                final PlayerIdentifier identifier = SyncmaticaProtocol.getPlayerIdentifierProvider().createOrGet(
+                    getPartner()
+                );
+                placement.setLastModifiedBy(identifier);
+                SyncmaticaProtocol.getSyncmaticManager().updateServerPlacement();
+                succeed();
+            } catch (final RuntimeException e) {
+                HorizonLogger.LOGGER.warning("Rejected invalid syncmatica modify packet for " + placementId, e);
+                close(true);
+            }
         }
     }
 
     @Override
     public void init() {
-        if (getPlacement() == null || CommunicationManager.getModifier(placement) != null) {
+        if (placement == null || CommunicationManager.getModifier(placement) != null) {
             close(true);
+            return;
+        }
+        final PlayerIdentifier partnerIdentifier = SyncmaticaProtocol.getPlayerIdentifierProvider().createOrGet(this.getPartner());
+        if (partnerIdentifier.getUuid().equals(placement.getOwner().getUuid())) {
+            accept();
         } else {
-            if (SyncmaticaProtocol.getPlayerIdentifierProvider().createOrGet(this.getPartner()).uuid.equals(placement.getOwner().uuid)) {
-                accept();
-            } else {
-                close(true);
-            }
+            close(true);
         }
     }
 

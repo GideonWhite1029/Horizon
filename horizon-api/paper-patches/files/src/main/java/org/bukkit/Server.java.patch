@@ -1,0 +1,35 @@
+--- a/src/main/java/org/bukkit/Server.java
++++ b/src/main/java/org/bukkit/Server.java
+@@ -2462,6 +_,13 @@
+     // Spigot start
+     public class Spigot {
+ 
++        // Horizon start - expose Horizon config
++        @NotNull
++        public org.bukkit.configuration.file.YamlConfiguration getHorizonConfig() {
++            throw new UnsupportedOperationException("Not supported yet.");
++        }
++        // Horizon end - expose Horizon config
++
+         /**
+          * Sends the component to the player
+          *
+@@ -2913,4 +_,18 @@
+     @Deprecated
+     void clearBlockHighlights();
+     // Purpur end - Debug Marker API
++
++    // Horizon start - Photographer API
++    /**
++     * Gets the PhotographerManager instance.
++     * <p>
++     * This method returns the PhotographerManager instance from the server.
++     * The PhotographerManager is responsible for managing photography-related functionalities
++     * within the Horizon replay system.
++     * </p>
++     *
++     * @return the PhotographerManager instance
++     */
++    @NotNull dev.gideonwhite1029.horizon.replay.PhotographerManager getPhotographerManager();
++    // Horizon end - Photographer API
+ }

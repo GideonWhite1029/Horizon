@@ -6,28 +6,29 @@ import dev.gideonwhite1029.horizon.config.ConfigConvert;
 import dev.gideonwhite1029.horizon.config.ConfigVerify;
 import dev.gideonwhite1029.horizon.config.GlobalConfig;
 import dev.gideonwhite1029.horizon.config.RemovedConfig;
-import org.bukkit.Bukkit;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 public class GlobalConfigManager {
 
-    private static boolean firstLoad = true;
-    private static final Map<String, VerifiedConfig> verifiedConfigs = new HashMap<>();
+    private static final String SETTINGS_PREFIX = "settings.";
 
-    public static void init() {
+    private static volatile boolean firstLoad = true;
+    private static final Map<String, VerifiedConfig> verifiedConfigs = new ConcurrentHashMap<>();
+
+    public static synchronized void init() {
         verifiedConfigs.clear();
+        List<VerifiedConfig> loadedConfigs = new ArrayList<>();
 
         Class<HorizonConfig> clazz = HorizonConfig.class;
         for (Field field : clazz.getDeclaredFields()) {
@@ -36,36 +37,40 @@ public class GlobalConfigManager {
 
                 RemovedConfig removedConfig = field.getAnnotation(RemovedConfig.class);
                 if (removedConfig != null) {
-                    RemovedVerifiedConfig verifiedConfig = RemovedVerifiedConfig.build(removedConfig, field);
-                    verifiedConfig.run();
+                    RemovedVerifiedConfig.build(removedConfig, field).run();
                 }
 
                 GlobalConfig globalConfig = field.getAnnotation(GlobalConfig.class);
                 if (globalConfig != null) {
                     try {
                         VerifiedConfig verifiedConfig = VerifiedConfig.build(globalConfig, field);
+                        String key = toConfigKey(verifiedConfig.path());
 
                         if (globalConfig.lock() && !firstLoad) {
-                            verifiedConfigs.put(verifiedConfig.path.substring("settings.".length()), verifiedConfig);
+                            verifiedConfigs.put(key, verifiedConfig);
                             continue;
                         }
 
-                        ConfigVerify<? super Object> verify = verifiedConfig.verify;
-                        boolean isEnumConfig = verify instanceof ConfigVerify.EnumConfigVerify;
+                        ConfigVerify<?> verify = verifiedConfig.verify();
+                        boolean isEnumConfig = verify instanceof ConfigVerify.EnumConfigVerify<?>;
 
-                        Object defValue = isEnumConfig ? field.get(null).toString() : field.get(null);
-                        HorizonConfig.config.addDefault(verifiedConfig.path, defValue);
+                        Object fieldDefaultValue = field.get(null);
+                        Object configDefaultValue = isEnumConfig ? fieldDefaultValue.toString() : fieldDefaultValue;
+                        HorizonConfig.config.addDefault(verifiedConfig.path(), configDefaultValue);
+                        if (!HorizonConfig.config.contains(verifiedConfig.path(), true)) {
+                            // Bukkit's setComments() only attaches comments to paths that
+                            // already exist in the config section, not to defaults.
+                            HorizonConfig.config.set(verifiedConfig.path(), configDefaultValue);
+                        }
 
                         List<String> commentLines = buildCommentLines(globalConfig.comment());
-                        HorizonConfig.config.setComments(verifiedConfig.path,
+                        HorizonConfig.config.setComments(verifiedConfig.path(),
                                 commentLines.isEmpty() ? null : commentLines);
 
                         try {
-                            Object savedValue = HorizonConfig.config.get(verifiedConfig.path);
-                            if (isEnumConfig) {
-                                savedValue = verify.convert(savedValue.toString());
-                            }
-                            String checkInfo = verify.check(null, savedValue);
+                            Object savedValue = HorizonConfig.config.get(verifiedConfig.path());
+                            savedValue = normalizeValue(verifiedConfig, savedValue, isEnumConfig);
+                            String checkInfo = checkValue(verify, null, savedValue);
 
                             if (checkInfo == null) {
                                 field.set(null, savedValue);
@@ -73,26 +78,45 @@ public class GlobalConfigManager {
                                 throw new IllegalArgumentException(checkInfo);
                             }
                         } catch (IllegalArgumentException | ClassCastException e) {
-                            HorizonConfig.config.set(verifiedConfig.path, defValue);
-                            HorizonLogger.LOGGER.warning(e.getMessage() + ", reset to " + defValue);
+                            HorizonConfig.config.set(verifiedConfig.path(), configDefaultValue);
+                            try {
+                                field.set(null, fieldDefaultValue);
+                            } catch (IllegalAccessException resetException) {
+                                HorizonLogger.LOGGER.log(Level.SEVERE,
+                                        "Unable to reset config field " + field.getName(), resetException);
+                            }
+                            String message = e.getMessage() != null ? e.getMessage() : e.toString();
+                            HorizonLogger.LOGGER.warning("Invalid value for " + verifiedConfig.path() + ": "
+                                    + message + ", reset to " + configDefaultValue);
                         }
 
-                        verifiedConfigs.put(verifiedConfig.path.substring("settings.".length()), verifiedConfig);
+                        verifiedConfigs.put(key, verifiedConfig);
+                        loadedConfigs.add(verifiedConfig);
                     } catch (Exception e) {
-                        Bukkit.getLogger().log(Level.SEVERE, "Failure to load leaves config", e);
+                        HorizonLogger.LOGGER.log(Level.SEVERE,
+                                "Failure to load config for field " + field.getName(), e);
                     }
                 }
             }
         }
 
-        verifiedConfigs.forEach((path, config) -> config.verify.runAfterLoader(config.get()));
+        for (VerifiedConfig verifiedConfig : loadedConfigs) {
+            try {
+                invokeRunAfterLoader(verifiedConfig.verify(), verifiedConfig.get());
+            } catch (RuntimeException e) {
+                HorizonLogger.LOGGER.log(Level.SEVERE,
+                        "Failure to initialize config " + verifiedConfig.path(), e);
+            }
+        }
 
         firstLoad = false;
         HorizonConfig.save();
     }
 
     public static List<String> buildCommentLines(String[] rawComments) {
-        if (rawComments.length == 0) return Collections.emptyList();
+        if (rawComments.length == 0) {
+            return Collections.emptyList();
+        }
         List<String> lines = new ArrayList<>();
         for (String raw : rawComments) {
             String[] parts = raw.split("\n", -1);
@@ -106,21 +130,102 @@ public class GlobalConfigManager {
     }
 
     public static Set<String> getVerifiedConfigPaths() {
-        return verifiedConfigs.keySet();
+        return Set.copyOf(verifiedConfigs.keySet());
     }
 
-    public record RemovedVerifiedConfig(RemovedConfig config, ConfigConvert<? super Object> convert, Field field,
+    private static String toConfigKey(String path) {
+        return path.substring(SETTINGS_PREFIX.length());
+    }
+
+    private static String buildPath(String[] category, String name) {
+        StringBuilder path = new StringBuilder(SETTINGS_PREFIX);
+        for (String part : category) {
+            path.append(part).append('.');
+        }
+        path.append(name);
+        return path.toString();
+    }
+
+    private static boolean isCompatible(Class<?> fieldType, Object value) {
+        if (fieldType.isPrimitive()) {
+            return boxedType(fieldType).isInstance(value);
+        }
+        return fieldType.isInstance(value);
+    }
+
+    private static Class<?> boxedType(Class<?> primitive) {
+        if (primitive == boolean.class) {
+            return Boolean.class;
+        }
+        if (primitive == byte.class) {
+            return Byte.class;
+        }
+        if (primitive == char.class) {
+            return Character.class;
+        }
+        if (primitive == short.class) {
+            return Short.class;
+        }
+        if (primitive == int.class) {
+            return Integer.class;
+        }
+        if (primitive == long.class) {
+            return Long.class;
+        }
+        if (primitive == float.class) {
+            return Float.class;
+        }
+        if (primitive == double.class) {
+            return Double.class;
+        }
+        return primitive;
+    }
+
+    private static Object normalizeValue(VerifiedConfig verifiedConfig, Object savedValue, boolean isEnumConfig) {
+        if (savedValue == null) {
+            throw new IllegalArgumentException("Missing value");
+        }
+        if (isEnumConfig) {
+            return convertValue(verifiedConfig.verify(), savedValue.toString());
+        }
+        if (isCompatible(verifiedConfig.field().getType(), savedValue)) {
+            return savedValue;
+        }
+        return convertValue(verifiedConfig.verify(), String.valueOf(savedValue));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E> Object convertValue(ConfigVerify<E> verify, String value) {
+        return verify.convert(value);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E> String checkValue(ConfigVerify<E> verify, Object oldValue, Object newValue) {
+        return verify.check((E) oldValue, (E) newValue);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E> void invokeRunAfterLoader(ConfigVerify<E> verify, Object value) {
+        verify.runAfterLoader((E) value);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E> Object convertWith(ConfigConvert<E> convert, String value) {
+        return convert.convert(value);
+    }
+
+    public record RemovedVerifiedConfig(RemovedConfig config, ConfigConvert<?> convert, Field field,
                                         String path) {
 
         public void run() {
-            if (config.transform()) {
-                if (HorizonConfig.config.contains(path)) {
-                    String string = HorizonConfig.config.get(path).toString();
+            if (config.transform() && HorizonConfig.config.contains(path)) {
+                Object rawValue = HorizonConfig.config.get(path);
+                if (rawValue != null) {
                     try {
-                        Object object = convert.convert(string);
-                        field.set(null, object);
-                    } catch (Exception e) {
-                        e.printStackTrace();
+                        Object converted = convertWith(convert, rawValue.toString());
+                        field.set(null, converted);
+                    } catch (IllegalAccessException | RuntimeException e) {
+                        HorizonLogger.LOGGER.warning("Failed to transform removed config " + path, e);
                     }
                 }
             }
@@ -128,26 +233,23 @@ public class GlobalConfigManager {
         }
 
         public static RemovedVerifiedConfig build(RemovedConfig config, Field field) {
-            StringBuilder path = new StringBuilder("settings.");
-            for (int i = 0; i < config.category().length; i++) {
-                path.append(config.category()[i]).append(".");
-            }
-            path.append(config.name());
+            String path = buildPath(config.category(), config.name());
 
-            ConfigConvert configConvert = null;
+            ConfigConvert<?> configConvert;
             try {
                 Constructor<? extends ConfigConvert<?>> constructor = config.convert().getDeclaredConstructor();
                 constructor.setAccessible(true);
                 configConvert = constructor.newInstance();
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(
+                        "Unable to create config converter " + config.convert().getName(), e);
             }
 
-            return new RemovedVerifiedConfig(config, configConvert, field, path.toString());
+            return new RemovedVerifiedConfig(config, configConvert, field, path);
         }
     }
 
-    public record VerifiedConfig(GlobalConfig config, ConfigVerify<? super Object> verify, Field field, String path) {
+    public record VerifiedConfig(GlobalConfig config, ConfigVerify<?> verify, Field field, String path) {
 
         public void set(String realValue) throws IllegalArgumentException {
             if (config.lock()) {
@@ -156,27 +258,31 @@ public class GlobalConfigManager {
 
             Object value;
             try {
-                value = verify.convert(realValue);
-            } catch (Exception e) {
-                throw new IllegalArgumentException("value parse error: " + e.getMessage());
+                value = convertValue(verify, realValue);
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("value parse error: " + e.getMessage(), e);
             }
 
-            String checkInfo = verify.check(this.get(), value);
+            String checkInfo = checkValue(verify, this.get(), value);
             if (checkInfo != null) {
                 throw new IllegalArgumentException(checkInfo);
             }
 
             try {
                 field.set(null, value);
-                HorizonConfig.config.set(path, verify instanceof ConfigVerify.EnumConfigVerify ? realValue.toUpperCase(Locale.ROOT) : value);
+                boolean isEnumConfig = verify instanceof ConfigVerify.EnumConfigVerify<?>;
+                HorizonConfig.config.set(path, isEnumConfig
+                        ? realValue.trim().toUpperCase(Locale.ROOT)
+                        : value);
                 HorizonConfig.save();
             } catch (IllegalAccessException e) {
-                throw new IllegalArgumentException("?");
+                throw new IllegalArgumentException("Unable to set config '" + path + "'", e);
             }
+            invokeRunAfterLoader(verify, value);
         }
 
         public String getString() {
-            return this.get().toString();
+            return String.valueOf(this.get());
         }
 
         public Object get() {
@@ -189,23 +295,17 @@ public class GlobalConfigManager {
         }
 
         public static VerifiedConfig build(GlobalConfig config, Field field) {
-            StringBuilder path = new StringBuilder("settings.");
-            for (int i = 0; i < config.category().length; i++) {
-                path.append(config.category()[i]).append(".");
-            }
-            path.append(config.name());
-
-            ConfigVerify configVerify = null;
+            ConfigVerify<?> configVerify;
             try {
                 Constructor<? extends ConfigVerify<?>> constructor = config.verify().getDeclaredConstructor();
                 constructor.setAccessible(true);
                 configVerify = constructor.newInstance();
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(
+                        "Unable to create config verifier " + config.verify().getName(), e);
             }
 
-
-            return new VerifiedConfig(config, configVerify, field, path.toString());
+            return new VerifiedConfig(config, configVerify, field, buildPath(config.category(), config.name()));
         }
     }
 }

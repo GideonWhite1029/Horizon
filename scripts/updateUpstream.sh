@@ -6,8 +6,10 @@
 set -e
 PS1="$"
 
-current=$(cat gradle.properties | grep purpurCommit | sed 's/purpurCommit = //')
-upstream=$(git ls-remote https://github.com/PurpurMC/Purpur | grep ver/26.1.2 | cut -f 1)
+current=$(sed -n 's/^purpurCommit = //p' gradle.properties)
+mc_version=$(sed -n 's/^mcVersion = //p' gradle.properties)
+upstream_ref=$(git ls-remote --exit-code https://github.com/PurpurMC/Purpur "refs/heads/ver/$mc_version")
+upstream=${upstream_ref%%$'\t'*}
 
 if [ "$current" != "$upstream" ]; then
     sed -i 's/purpurCommit = .*/purpurCommit = '"$upstream"'/' gradle.properties

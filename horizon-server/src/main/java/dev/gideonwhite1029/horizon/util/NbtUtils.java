@@ -9,7 +9,15 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class NbtUtils {
+import java.util.Objects;
+
+/**
+ * Helpers for reading and writing common position values in NBT.
+ */
+public final class NbtUtils {
+
+    private NbtUtils() {
+    }
 
     public static void writeBlockPosToTag(Vec3i pos, CompoundTag tag) {
         tag.putInt("x", pos.getX());
@@ -19,10 +27,9 @@ public class NbtUtils {
 
     @Nullable
     public static BlockPos readBlockPos(@Nullable CompoundTag tag) {
-        if (tag != null && tag.contains("x") && tag.contains("y") && tag.contains("z")) {
+        if (hasIntCoordinates(tag)) {
             return new BlockPos(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0));
         }
-
         return null;
     }
 
@@ -35,8 +42,19 @@ public class NbtUtils {
         tag.put("Pos", posList);
     }
 
+    /**
+     * Reads a delta vector stored in the {@code dx}/{@code dy}/{@code dz} tags.
+     */
     @Nullable
     public static Vec3 readVec3(@Nullable CompoundTag tag) {
+        return readDeltaVec3(tag);
+    }
+
+    /**
+     * Reads a delta vector stored in the {@code dx}/{@code dy}/{@code dz} tags.
+     */
+    @Nullable
+    public static Vec3 readDeltaVec3(@Nullable CompoundTag tag) {
         if (tag != null && tag.contains("dx") && tag.contains("dy") && tag.contains("dz")) {
             return new Vec3(tag.getDoubleOr("dx", 0.0), tag.getDoubleOr("dy", 0.0), tag.getDoubleOr("dz", 0.0));
         }
@@ -57,13 +75,15 @@ public class NbtUtils {
 
     @Nullable
     public static Vec3i readVec3iFromTag(@Nullable CompoundTag tag) {
-        if (tag != null && tag.contains("x") && tag.contains("y") && tag.contains("z")) {
+        if (hasIntCoordinates(tag)) {
             return new Vec3i(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0));
         }
         return null;
     }
 
+    @Nullable
     public static BlockPos readBlockPosFromArrayTag(@NotNull CompoundTag tag, String tagName) {
+        Objects.requireNonNull(tagName, "tagName");
         if (tag.contains(tagName)) {
             int[] pos = tag.getIntArray(tagName).orElse(new int[0]);
             if (pos.length == 3) {
@@ -71,5 +91,9 @@ public class NbtUtils {
             }
         }
         return null;
+    }
+
+    private static boolean hasIntCoordinates(@Nullable CompoundTag tag) {
+        return tag != null && tag.contains("x") && tag.contains("y") && tag.contains("z");
     }
 }

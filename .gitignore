@@ -53,10 +53,13 @@ run/
 
 horizon-api/build.gradle.kts
 horizon-server/build.gradle.kts
+horizon-checkstyle/build.gradle.kts
 horizon-server/src/minecraft
 purpur-api
 purpur-server
 paper-api
 paper-server
+/paper-checkstyle
+/.checkstyle
 *.jar
 test-plugin.settings.gradle.kts

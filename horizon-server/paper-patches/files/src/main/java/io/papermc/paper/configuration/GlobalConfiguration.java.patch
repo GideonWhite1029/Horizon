@@ -1,0 +1,20 @@
+--- a/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
++++ b/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
+@@ -510,7 +_,7 @@
+             }
+ 
+             public boolean isEnabled() {
+-                return this.interval > 0.0 && this.maxPacketRate > 0.0;
++                return !dev.gideonwhite1029.horizon.HorizonConfig.disablePacketLimit && (this.interval > 0.0 && this.maxPacketRate > 0.0); // Horizon - disable packet limit
+             }
+ 
+             PacketLimit disabled() {
+@@ -786,7 +_,7 @@
+     public UpdateChecker updateChecker;
+ 
+     public class UpdateChecker extends ConfigurationPart {
+-        @Comment("Whether Paper should check for updates automatically on startup. See https://docs.papermc.io/paper/misc/update-checker/.")
++        @Comment("Controls the upstream startup update check. Horizon does not run this check on startup.") // Horizon - describe the disabled startup update check
+         public boolean enabled = true;
+     }
+ 

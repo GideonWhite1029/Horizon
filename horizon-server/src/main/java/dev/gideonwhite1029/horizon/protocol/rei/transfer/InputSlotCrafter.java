@@ -96,27 +96,30 @@ public abstract class InputSlotCrafter<T extends AbstractContainerMenu> {
     }
 
     protected void fillInputSlot(SlotAccessor slot, ItemStack toBeTakenStack) {
-        SlotAccessor takenSlot = this.takeInventoryStack(toBeTakenStack);
-        if (takenSlot != null) {
-            ItemStack takenStack = takenSlot.getItemStack().copy();
-            if (!takenStack.isEmpty()) {
-                if (takenStack.getCount() > 1) {
-                    takenSlot.takeStack(1);
-                } else {
-                    takenSlot.setItemStack(ItemStack.EMPTY);
-                }
+        final SlotAccessor takenSlot = this.takeInventoryStack(toBeTakenStack);
+        if (takenSlot == null) {
+            return;
+        }
+        final ItemStack takenStack = takenSlot.getItemStack().copy();
+        if (takenStack.isEmpty()) {
+            return;
+        }
+        final int takenCount = takenStack.getCount();
+        takenStack.setCount(1);
+        if (!slot.canPlace(takenStack)) {
+            return;
+        }
+        if (takenCount > 1) {
+            takenSlot.takeStack(1);
+        } else {
+            takenSlot.setItemStack(ItemStack.EMPTY);
+        }
 
-                takenStack.setCount(1);
-                if (!slot.canPlace(takenStack)) {
-                    return;
-                }
-
-                if (slot.getItemStack().isEmpty()) {
-                    slot.setItemStack(takenStack);
-                } else {
-                    slot.getItemStack().grow(1);
-                }
-            }
+        final ItemStack current = slot.getItemStack();
+        if (current.isEmpty()) {
+            slot.setItemStack(takenStack);
+        } else {
+            current.grow(1);
         }
     }
 
@@ -149,9 +152,9 @@ public abstract class InputSlotCrafter<T extends AbstractContainerMenu> {
     @Nullable
     public SlotAccessor takeInventoryStack(ItemStack itemStack) {
         boolean rejectedModification = false;
-        for (SlotAccessor inventoryStack : inventoryStacks) {
-            ItemStack itemStack1 = inventoryStack.getItemStack();
-            if (!itemStack1.isEmpty() && areItemsEqual(itemStack, itemStack1) && !itemStack1.isDamaged() && !itemStack1.isEnchanted() && !itemStack1.has(DataComponents.CUSTOM_NAME)) {
+        for (final SlotAccessor inventoryStack : inventoryStacks) {
+            final ItemStack itemStack1 = inventoryStack.getItemStack();
+            if (!itemStack1.isEmpty() && ItemStack.isSameItemSameComponents(itemStack, itemStack1) && !itemStack1.isDamaged() && !itemStack1.isEnchanted() && !itemStack1.has(DataComponents.CUSTOM_NAME)) {
                 if (!inventoryStack.allowModification(player)) {
                     rejectedModification = true;
                 } else {
@@ -167,10 +170,7 @@ public abstract class InputSlotCrafter<T extends AbstractContainerMenu> {
         return null;
     }
 
-    private static boolean areItemsEqual(ItemStack stack1, ItemStack stack2) {
-        return ItemStack.isSameItemSameComponents(stack1, stack2);
-    }
-
     public static class NotEnoughMaterialsException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
     }
 }

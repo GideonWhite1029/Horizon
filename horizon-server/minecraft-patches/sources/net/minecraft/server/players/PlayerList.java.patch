@@ -1,0 +1,63 @@
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -247,6 +_,8 @@
+             return;
+         }
+ 
++        dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handlePlayerJoin(player); // Horizon - protocol
++
+         final net.kyori.adventure.text.Component jm = playerJoinEvent.joinMessage();
+ 
+         if (jm != null && !jm.equals(net.kyori.adventure.text.Component.empty())) { // Paper - Adventure
+@@ -435,6 +_,7 @@
+         return this.remove(player, net.kyori.adventure.text.Component.translatable("multiplayer.player.left", net.kyori.adventure.text.format.NamedTextColor.YELLOW, io.papermc.paper.configuration.GlobalConfiguration.get().messages.useDisplayNameInQuitMessage ? player.getBukkitEntity().displayName() : io.papermc.paper.adventure.PaperAdventure.asAdventure(player.getDisplayName())));
+     }
+     public net.kyori.adventure.text.@Nullable Component remove(final ServerPlayer player, final net.kyori.adventure.text.@Nullable Component leaveMessage) {
++        dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handlePlayerLeave(player); // Horizon - protocol
+         // Paper end - Fix kick event leave message not being sent
+         org.purpurmc.purpur.task.BossBarTask.removeFromAll(player.getBukkitEntity()); // Purpur - Implement TPSBar
+         ServerLevel level = player.level();
+@@ -645,8 +_,8 @@
+         byte dataToKeep = keepAllPlayerData ? ClientboundRespawnPacket.KEEP_ATTRIBUTE_MODIFIERS : 0;
+         ServerLevel playerLevel = player.level();
+         LevelData levelData = playerLevel.getLevelData();
+-        player.connection.send(new ClientboundRespawnPacket(player.createCommonSpawnInfo(playerLevel), dataToKeep));
+-        player.connection.internalTeleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()); // Paper
++        if (!player.smoothWorldTeleport || !isSameLogicalHeight(playerLevel, level)) player.connection.send(new ClientboundRespawnPacket(player.createCommonSpawnInfo(playerLevel), dataToKeep)); // Horizon
++        if (!player.smoothWorldTeleport || !isSameLogicalHeight(playerLevel, level)) player.connection.internalTeleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()); // Paper // Horizon
+         player.connection.send(new ClientboundSetDefaultSpawnPositionPacket(level.getRespawnData()));
+         player.connection.send(new ClientboundChangeDifficultyPacket(levelData.getDifficulty(), levelData.isDifficultyLocked()));
+         player.connection.send(new ClientboundSetExperiencePacket(player.experienceProgress, player.totalExperience, player.experienceLevel));
+@@ -716,6 +_,8 @@
+         return player;
+     }
+ 
++    public static boolean isSameLogicalHeight(ServerLevel fromLevel, ServerLevel toLevel) { return fromLevel.getLogicalHeight() == toLevel.getLogicalHeight(); } // Horizon - Check world height before smooth teleport
++
+     public void sendActivePlayerEffects(final ServerPlayer player) {
+         this.sendActiveEffects(player, player.connection);
+     }
+@@ -1038,6 +_,7 @@
+         player.connection.send(new ClientboundInitializeBorderPacket(worldBorder));
+         player.connection.send(level.clockManager().createFullSyncPacket(player)); // Paper - per-world time; per-player time
+         player.connection.send(new ClientboundSetDefaultSpawnPositionPacket(level.getRespawnData()));
++        dev.gideonwhite1029.horizon.protocol.MinimapsProtocol.sendXaeroServerInfo(player); // Horizon
+         // Paper start - view distances
+         //player.connection.send(new ClientboundSetChunkCacheRadiusPacket(io.papermc.paper.FeatureHooks.getViewDistance(level))); // Paper - rewrite chunk system
+         //player.connection.send(new ClientboundSetSimulationDistancePacket(io.papermc.paper.FeatureHooks.getSimulationDistance(level))); // Paper - rewrite chunk system
+@@ -1209,7 +_,7 @@
+     }
+ 
+     public boolean verifyChatTrusted(final PlayerChatMessage message) {
+-        return message.hasSignature() && !message.hasExpiredServer(Instant.now());
++        return dev.gideonwhite1029.horizon.HorizonConfig.noChatReports || (message.hasSignature() && !message.hasExpiredServer(Instant.now())); // Horizon - No Not Secure
+     }
+ 
+     // CraftBukkit start
+@@ -1347,5 +_,6 @@
+             player.connection.send(recipes);
+             player.getRecipeBook().sendInitialRecipeBook(player);
+         }
++        dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handleDataPackReload(); // Horizon - protocol core
+     }
+ }

@@ -1,14 +1,23 @@
 package dev.gideonwhite1029.horizon.matter;
 
-import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
+import java.util.Objects;
 
+/**
+ * Worldgen random source backed by the secure-seed BLAKE3-inspired hash.
+ */
 public class WorldgenCryptoRandom extends WorldgenRandom {
+    private static final int BITS_PER_WORD = Long.SIZE;
+    private static final int WORD_SHIFT = 6; // log2(BITS_PER_WORD)
+    private static final int BIT_MASK = BITS_PER_WORD - 1;
+    private static final int MAX_RANDOM_BIT_INDEX = BITS_PER_WORD * 8;
+    private static final long FEATURE_SEED_INDEX_MULTIPLIER = 10_000L;
+
     private static final long[] HASHED_ZERO_SEED = Hashing.hashWorldSeed(new long[Globals.WORLD_SEED_LONGS]);
     private static final ThreadLocal<long[]> LAST_SEEN_WORLD_SEED = ThreadLocal.withInitial(() -> new long[Globals.WORLD_SEED_LONGS]);
     private static final ThreadLocal<long[]> HASHED_WORLD_SEED = ThreadLocal.withInitial(() -> HASHED_ZERO_SEED);
@@ -16,7 +25,6 @@ public class WorldgenCryptoRandom extends WorldgenRandom {
     private final long[] worldSeed = new long[Globals.WORLD_SEED_LONGS];
     private final long[] randomBits = new long[8];
     private int randomBitIndex;
-    private static final int MAX_RANDOM_BIT_INDEX = 512; // 64 * 8
     private long counter;
     private final long[] message = new long[16];
     private final long[] cachedInternalState = new long[16];
@@ -29,13 +37,16 @@ public class WorldgenCryptoRandom extends WorldgenRandom {
     }
 
     public void setSecureSeed(int x, int z, Globals.Salt typeSalt, long salt) {
-        System.arraycopy(Globals.worldSeed, 0, this.worldSeed, 0, Globals.WORLD_SEED_LONGS);
+        Objects.requireNonNull(typeSalt, "typeSalt");
+        final long[] currentWorldSeed = Globals.worldSeed;
+        System.arraycopy(currentWorldSeed, 0, this.worldSeed, 0, Globals.WORLD_SEED_LONGS);
 
-        // Compact message packing
+        // Compact message packing.
         message[0] = ((long) x << 32) | (z & 0xFFFFFFFFL);
-        message[1] = ((long) Globals.dimension.get() << 32) | (salt & 0xFFFFFFFFL);
+        message[1] = ((long) Globals.getDimension() << 32) | (salt & 0xFFFFFFFFL);
         message[2] = typeSalt.ordinal();
-        message[3] = counter = 0;
+        counter = 0;
+        message[3] = 0;
 
         randomBitIndex = MAX_RANDOM_BIT_INDEX; // Force refresh on first use
     }
@@ -55,45 +66,49 @@ public class WorldgenCryptoRandom extends WorldgenRandom {
     }
 
     private long getBits(int count) {
+        if (count <= 0) {
+            return 0L;
+        }
         if (randomBitIndex >= MAX_RANDOM_BIT_INDEX) {
             moreRandomBits();
             randomBitIndex = 0;
         }
 
-        int wordIndex = randomBitIndex >>> 6; // divide by 64
-        int bitOffset = randomBitIndex & 63;   // modulo 64
+        final int wordIndex = randomBitIndex >>> WORD_SHIFT;
+        final int bitOffset = randomBitIndex & BIT_MASK;
+        final int bitsFromFirst = Math.min(count, BITS_PER_WORD - bitOffset);
+        final long firstMask = bitsFromFirst == BITS_PER_WORD ? -1L : (1L << bitsFromFirst) - 1L;
+        long result = (randomBits[wordIndex] >>> bitOffset) & firstMask;
+        randomBitIndex += bitsFromFirst;
 
-        randomBitIndex += count;
-
-        // Fast path:  all bits in same word
-        if (bitOffset + count <= 64) {
-            return (randomBits[wordIndex] >>> bitOffset) & ((1L << count) - 1);
+        final int bitsFromSecond = count - bitsFromFirst;
+        if (bitsFromSecond <= 0) {
+            return result;
         }
 
-        // Slow path: bits span two words
-        int bitsFromFirst = 64 - bitOffset;
-        long result = randomBits[wordIndex] >>> bitOffset;
-
-        // Check if we need refresh
         if (randomBitIndex >= MAX_RANDOM_BIT_INDEX) {
             moreRandomBits();
-            randomBitIndex = count - bitsFromFirst;
+            randomBitIndex = 0;
         }
 
-        int bitsFromSecond = count - bitsFromFirst;
-        result |= (randomBits[randomBitIndex >>> 6] & ((1L << bitsFromSecond) - 1)) << bitsFromFirst;
+        final int nextWordIndex = randomBitIndex >>> WORD_SHIFT;
+        final int nextBitOffset = randomBitIndex & BIT_MASK;
+        final long secondMask = bitsFromSecond == BITS_PER_WORD ? -1L : (1L << bitsFromSecond) - 1L;
+        result |= ((randomBits[nextWordIndex] >>> nextBitOffset) & secondMask) << bitsFromFirst;
+        randomBitIndex += bitsFromSecond;
 
         return result;
     }
 
     @Override
     public @NotNull RandomSource fork() {
-        WorldgenCryptoRandom fork = new WorldgenCryptoRandom(0, 0, null, 0);
+        final long childSeed = this.nextLong();
+        final WorldgenCryptoRandom fork = new WorldgenCryptoRandom(0, 0, null, 0);
         System.arraycopy(this.worldSeed, 0, fork.worldSeed, 0, Globals.WORLD_SEED_LONGS);
-        System.arraycopy(this.message, 0, fork.message, 0, 4);
-        fork.randomBitIndex = this.randomBitIndex;
+        System.arraycopy(this.message, 0, fork.message, 0, this.message.length);
+        fork.message[4] ^= childSeed;
         fork.counter = this.counter;
-        fork.nextLong(); // Advance state
+        fork.randomBitIndex = MAX_RANDOM_BIT_INDEX;
         return fork;
     }
 
@@ -104,17 +119,30 @@ public class WorldgenCryptoRandom extends WorldgenRandom {
 
     @Override
     public void consumeCount(int count) {
-        randomBitIndex += count;
-        if (randomBitIndex >= MAX_RANDOM_BIT_INDEX) {
-            int skips = randomBitIndex / MAX_RANDOM_BIT_INDEX;
-            counter += skips;
-            randomBitIndex %= MAX_RANDOM_BIT_INDEX;
-            randomBitIndex += MAX_RANDOM_BIT_INDEX; // Force refresh
+        if (count < 0) {
+            throw new IllegalArgumentException("count must be non-negative: " + count);
         }
+        if (count == 0) {
+            return;
+        }
+        final long newIndex = (long) randomBitIndex + count;
+        if (newIndex < MAX_RANDOM_BIT_INDEX) {
+            randomBitIndex = (int) newIndex;
+            return;
+        }
+        final long fullBlocks = newIndex / MAX_RANDOM_BIT_INDEX;
+        // counter is the id of the block to load next, i.e. currentBlockId + 1.
+        final long targetBlock = (counter - 1) + fullBlocks;
+        counter = targetBlock;
+        moreRandomBits();
+        randomBitIndex = (int) (newIndex % MAX_RANDOM_BIT_INDEX);
     }
 
     @Override
     public int nextInt(int bound) {
+        if (bound <= 0) {
+            throw new IllegalArgumentException("bound must be positive: " + bound);
+        }
         if ((bound & (bound - 1)) == 0) { // power of 2
             return (int) ((bound * getBits(31)) >> 31);
         }
@@ -135,11 +163,12 @@ public class WorldgenCryptoRandom extends WorldgenRandom {
 
     @Override
     public double nextDouble() {
-        return (getBits(53) >>> 11) * 0x1.0p-53;
+        return getBits(53) * 0x1.0p-53;
     }
 
     @Override
-    public long setDecorationSeed(long worldSeed, int blockX, int blockZ) {
+    public long setDecorationSeed(long ignoredWorldSeed, int blockX, int blockZ) {
+        // The vanilla seed parameter is ignored because secure-seed uses the configured global seed.
         setSecureSeed(blockX, blockZ, Globals.Salt.POPULATION, 0);
         return ((long) blockX << 32) | (blockZ & 0xFFFFFFFFL);
     }
@@ -147,7 +176,7 @@ public class WorldgenCryptoRandom extends WorldgenRandom {
     @Override
     public void setFeatureSeed(long populationSeed, int index, int step) {
         setSecureSeed((int) (populationSeed >> 32), (int) populationSeed,
-                Globals.Salt.DECORATION, index + 10000L * step);
+                Globals.Salt.DECORATION, index + FEATURE_SEED_INDEX_MULTIPLIER * step);
     }
 
     public static RandomSource seedSlimeChunk(int chunkX, int chunkZ) {

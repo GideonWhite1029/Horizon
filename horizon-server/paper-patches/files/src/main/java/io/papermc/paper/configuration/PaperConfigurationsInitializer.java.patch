@@ -1,0 +1,26 @@
+--- a/src/main/java/io/papermc/paper/configuration/PaperConfigurationsInitializer.java
++++ b/src/main/java/io/papermc/paper/configuration/PaperConfigurationsInitializer.java
+@@ -175,12 +_,12 @@
+ 
+     private static Path makeConfigFileBackup(final Path legacyConfigPath, final Path configDir) throws IOException {
+         if (Files.exists(configDir) && !Files.isDirectory(configDir)) {
+-            throw new RuntimeException("Paper needs to create a '" + configDir.toAbsolutePath() + "' folder. You already have a non-directory named '" + configDir.toAbsolutePath() + "'. Please remove it and restart the server.");
++            throw new RuntimeException("Horizon needs to create a '" + configDir.toAbsolutePath() + "' folder. You already have a non-directory named '" + configDir.toAbsolutePath() + "'. Please remove it and restart the server."); // Horizon - brand configuration errors
+         }
+ 
+         final Path backupDir = configDir.resolve(BACKUP_DIR);
+         if (Files.exists(backupDir) && !Files.isDirectory(backupDir)) {
+-            throw new RuntimeException("Paper needs to create a '" + BACKUP_DIR + "' directory in the '" + configDir.toAbsolutePath() + "' folder. You already have a non-directory named '" + BACKUP_DIR + "'. Please remove it and restart the server.");
++            throw new RuntimeException("Horizon needs to create a '" + BACKUP_DIR + "' directory in the '" + configDir.toAbsolutePath() + "' folder. You already have a non-directory named '" + BACKUP_DIR + "'. Please remove it and restart the server."); // Horizon - brand configuration errors
+         }
+ 
+         createDirectoriesSymlinkAware(backupDir);
+@@ -189,7 +_,7 @@
+         final String backupFileName = legacyFileName + ".old";
+         final Path legacyConfigBackup = backupDir.resolve(backupFileName);
+         if (Files.exists(legacyConfigBackup) && !Files.isRegularFile(legacyConfigBackup)) {
+-            throw new RuntimeException("Paper needs to create a '" + backupFileName + "' file in the '" + backupDir.toAbsolutePath() + "' folder. You already have a non-file named '" + backupFileName + "'. Please remove it and restart the server.");
++            throw new RuntimeException("Horizon needs to create a '" + backupFileName + "' file in the '" + backupDir.toAbsolutePath() + "' folder. You already have a non-file named '" + backupFileName + "'. Please remove it and restart the server."); // Horizon - brand configuration errors
+         }
+         // resolve the symlink before the move, the link is gone by the time the README is placed
+         final boolean symlink = Files.isSymbolicLink(legacyConfigPath);

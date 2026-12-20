@@ -1,0 +1,55 @@
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -2,6 +_,7 @@
+ 
+ import com.google.common.base.Preconditions;
+ import com.google.common.util.concurrent.ThreadFactoryBuilder;
++import dev.gideonwhite1029.horizon.compat.axiom.AxiomChunkRefresh; // Horizon - preserve per-player chunk filtering for Axiom
+ import java.util.ArrayList;
+ import java.util.Comparator;
+ import java.util.Iterator;
+@@ -23,6 +_,7 @@
+ import org.bukkit.scheduler.BukkitScheduler;
+ import org.bukkit.scheduler.BukkitTask;
+ import org.bukkit.scheduler.BukkitWorker;
++import org.jspecify.annotations.Nullable;
+ 
+ /**
+  * The fundamental concepts for this implementation:
+@@ -97,6 +_,7 @@
+      * The sync task that is currently running on the main thread.
+      */
+     private volatile CraftTask currentTask = null;
++    private @Nullable AxiomChunkRefresh axiomChunkRefresh; // Horizon - scope Axiom refresh packets to their scheduler task
+     // Paper start - Improved Async Task Scheduler
+     volatile int currentTick = -1;/*
+     private final Executor executor = Executors.newCachedThreadPool(new ThreadFactoryBuilder().setNameFormat("Craft Scheduler Thread - %d").build());
+@@ -447,6 +_,12 @@
+         return pending;
+     }
+ 
++    // Horizon start - expose the current Axiom chunk refresh context on the main thread
++    public @Nullable AxiomChunkRefresh getAxiomChunkRefresh() {
++        return this.axiomChunkRefresh;
++    }
++    // Horizon end - expose the current Axiom chunk refresh context on the main thread
++
+     /**
+      * This method is designed to never block or wait for locks; an immediate execution of all current tasks.
+      */
+@@ -471,6 +_,7 @@
+             if (task.isSync()) {
+                 this.currentTask = task;
+                 try {
++                    this.axiomChunkRefresh = AxiomChunkRefresh.forPlugin(task.getOwner()); // Horizon - preserve per-player chunk filtering for Axiom
+                     task.run();
+                 } catch (final Throwable throwable) {
+                     // Paper start
+@@ -486,6 +_,7 @@
+                         new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerSchedulerException(logMessage, throwable, task)));
+                     // Paper end
+                 } finally {
++                    this.axiomChunkRefresh = null; // Horizon - clear the Axiom chunk refresh context
+                     this.currentTask = null;
+                 }
+                 this.parsePending();

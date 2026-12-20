@@ -1,0 +1,42 @@
+--- a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
++++ b/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
+@@ -358,6 +_,7 @@
+     @Override
+     public boolean pushAndPickupEntities() {
+         AABB hitbox = this.minecart.getBoundingBox().inflate(0.2F, 0.0, 0.2F);
++        final boolean hasVehicleEntityCollisionEvent = org.bukkit.event.vehicle.VehicleEntityCollisionEvent.getHandlerList().getRegisteredListeners().length > 0; // Leaf - Skip VehicleEntityCollisionEvent if no listeners
+         if (this.minecart.isRideable() && this.getDeltaMovement().horizontalDistanceSqr() >= 0.01) {
+             List<Entity> entities = this.level().getEntities(this.minecart, hitbox, EntitySelector.pushableBy(this.minecart));
+             if (!entities.isEmpty()) {
+@@ -368,15 +_,17 @@
+                         && !this.minecart.isVehicle()
+                         && !entity.isPassenger()) {
+                         // CraftBukkit start
++                        if (hasVehicleEntityCollisionEvent) { // Leaf - Skip VehicleEntityCollisionEvent if no listeners
+                         org.bukkit.event.vehicle.VehicleEntityCollisionEvent collisionEvent = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
+                             (org.bukkit.entity.Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity()
+                         );
+                         if (!collisionEvent.callEvent()) continue;
++                        } // Leaf - Skip VehicleEntityCollisionEvent if no listeners
+                         // CraftBukkit end
+                         entity.startRiding(this.minecart);
+                     } else {
+                         // CraftBukkit start
+-                        if (!this.minecart.isPassengerOfSameVehicle(entity)) {
++                        if (!this.minecart.isPassengerOfSameVehicle(entity) && hasVehicleEntityCollisionEvent) { // Leaf - Skip VehicleEntityCollisionEvent if no listeners
+                             org.bukkit.event.vehicle.VehicleEntityCollisionEvent collisionEvent = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
+                                 (org.bukkit.entity.Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity()
+                             );
+@@ -391,10 +_,12 @@
+             for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
+                 if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
+                     // CraftBukkit start
++                    if (hasVehicleEntityCollisionEvent) { // Leaf - Skip VehicleEntityCollisionEvent if no listeners
+                     org.bukkit.event.vehicle.VehicleEntityCollisionEvent collisionEvent = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
+                         (org.bukkit.entity.Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity()
+                     );
+                     if (!collisionEvent.callEvent()) continue;
++                    } // Leaf - Skip VehicleEntityCollisionEvent if no listeners
+                     // CraftBukkit end
+                     entity.push(this.minecart);
+                 }

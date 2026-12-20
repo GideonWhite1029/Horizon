@@ -1,0 +1,17 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
+@@ -190,8 +_,12 @@
+ 
+     @Override
+     public boolean isSlimeChunk() {
+-        // 987234911L is taken from Slime when seeing if a slime can spawn in a chunk
+-        return this.level.paperConfig().entities.spawning.allChunksAreSlimeChunks || WorldgenRandom.seedSlimeChunk(this.getX(), this.getZ(), this.getWorld().getSeed(), level.paperConfig().entities.spawning.slimeChunkSeed.or(987234911L)).nextInt(10) == 0; // Paper
++        // Horizon start - Feature Secure Seed
++        final var spawning = this.level.paperConfig().entities.spawning;
++        return spawning.allChunksAreSlimeChunks || (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? this.level.getChunk(this.getX(), this.getZ()).isSlimeChunk()
++            : WorldgenRandom.seedSlimeChunk(this.getX(), this.getZ(), this.getWorld().getSeed(), spawning.slimeChunkSeed.or(987234911L)).nextInt(10) == 0);
++        // Horizon end - Feature Secure Seed
+     }
+ 
+     @Override

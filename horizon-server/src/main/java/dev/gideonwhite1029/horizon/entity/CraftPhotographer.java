@@ -49,7 +49,14 @@ public class CraftPhotographer extends CraftPlayer implements Photographer {
 
     @Override
     public void setFollowPlayer(@Nullable Player player) {
-        ServerPlayer serverPlayer = player != null ? ((CraftPlayer) player).getHandle() : null;
+        if (player == null) {
+            this.getHandle().setFollowPlayer(null);
+            return;
+        }
+        if (!(player instanceof CraftPlayer craftPlayer)) {
+            throw new IllegalArgumentException("player must be a CraftPlayer: " + player.getClass().getName());
+        }
+        ServerPlayer serverPlayer = craftPlayer.getHandle();
         this.getHandle().setFollowPlayer(serverPlayer);
     }
 

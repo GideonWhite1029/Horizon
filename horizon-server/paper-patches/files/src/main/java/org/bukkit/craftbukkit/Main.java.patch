@@ -1,0 +1,26 @@
+--- a/src/main/java/org/bukkit/craftbukkit/Main.java
++++ b/src/main/java/org/bukkit/craftbukkit/Main.java
+@@ -159,6 +_,14 @@
+                     .describedAs("Yml file");
+                 // Purpur end - Purpur config files
+ 
++                // Horizon start - Server Config
++                acceptsAll(asList("horizon", "horizon-settings"), "File for horizon settings")
++                        .withRequiredArg()
++                        .ofType(File.class)
++                        .defaultsTo(new File("horizon.yml"))
++                        .describedAs("Yml file");
++                // Horizon end - Server Config
++
+                 this.accepts("server-name", "Name of the server")
+                         .withRequiredArg()
+                         .ofType(String.class)
+@@ -216,7 +_,7 @@
+                     useJline = false; // Paper
+                 }
+ 
+-                System.setProperty("library.jansi.version", "Paper"); // Paper - set meaningless jansi version to prevent git builds from crashing on Windows
++                System.setProperty("library.jansi.version", "Horizon"); // Paper - set meaningless jansi version to prevent git builds from crashing on Windows // Horizon
+                 System.setProperty("jdk.console", "java.base"); // Paper - revert default console provider back to java.base so we can have our own jline
+                 io.papermc.pearl.console.log4j.ConsoleShutdown.disableDefaultHooks(); // Paper's shutdown hooks stop logging and restore the terminal once the server has stopped
+ 

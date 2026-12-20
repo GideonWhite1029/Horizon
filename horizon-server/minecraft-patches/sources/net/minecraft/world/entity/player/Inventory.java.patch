@@ -1,0 +1,130 @@
+--- a/net/minecraft/world/entity/player/Inventory.java
++++ b/net/minecraft/world/entity/player/Inventory.java
+@@ -460,13 +_,15 @@
+             }
+         }
+ 
+-        for (EquipmentSlot equipmentSlot : EQUIPMENT_SLOT_MAPPING.values()) {
++        // Leaf start - Remove iterators from Inventory
++        for (EquipmentSlot equipmentSlot : EQUIPMENT_SLOTS_SORTED_BY_INDEX) {
+             ItemStack stackInSlot = this.equipment.get(equipmentSlot);
+             if (stackInSlot == itemStack) {
+                 this.equipment.set(equipmentSlot, ItemStack.EMPTY);
+                 return;
+             }
+         }
++        // Leaf end - Remove iterators from Inventory
+     }
+ 
+     @Override
+@@ -519,17 +_,20 @@
+ 
+     @Override
+     public boolean isEmpty() {
+-        for (ItemStack itemStack : this.items) {
++        // Leaf start - Remove iterators from Inventory
++        for (int i = 0, size = this.items.size(); i < size; i++) {
++            ItemStack itemStack = this.items.get(i);
+             if (!itemStack.isEmpty()) {
+                 return false;
+             }
+         }
+ 
+-        for (EquipmentSlot slot : EQUIPMENT_SLOT_MAPPING.values()) {
++        for (EquipmentSlot slot : EQUIPMENT_SLOTS_SORTED_BY_INDEX) {
+             if (!this.equipment.get(slot).isEmpty()) {
+                 return false;
+             }
+         }
++        // Leaf end - Remove iterators from Inventory
+ 
+         return true;
+     }
+@@ -580,31 +_,58 @@
+     }
+ 
+     public boolean contains(final ItemStack searchStack) {
+-        for (ItemStack itemStack : this) {
+-            if (!itemStack.isEmpty() && ItemStack.isSameItemSameComponents(itemStack, searchStack)) {
+-                return true;
+-            }
+-        }
++        // Leaf start - Remove iterators from Inventory
++        for (int i = 0, size = this.items.size(); i < size; i++) {
++            ItemStack itemStack = this.items.get(i);
++            if (!itemStack.isEmpty() && ItemStack.isSameItemSameComponents(itemStack, searchStack)) {
++                return true;
++            }
++        }
++        for (EquipmentSlot slot : EQUIPMENT_SLOTS_SORTED_BY_INDEX) {
++            ItemStack itemStack = this.equipment.get(slot);
++            if (!itemStack.isEmpty() && ItemStack.isSameItemSameComponents(itemStack, searchStack)) {
++                return true;
++            }
++        }
++        // Leaf end - Remove iterators from Inventory
+ 
+         return false;
+     }
+ 
+     public boolean contains(final TagKey<Item> tag) {
+-        for (ItemStack itemStack : this) {
+-            if (!itemStack.isEmpty() && itemStack.is(tag)) {
+-                return true;
+-            }
+-        }
++        // Leaf start - Remove iterators from Inventory
++        for (int i = 0, size = this.items.size(); i < size; i++) {
++            ItemStack itemStack = this.items.get(i);
++            if (!itemStack.isEmpty() && itemStack.is(tag)) {
++                return true;
++            }
++        }
++        for (EquipmentSlot slot : EQUIPMENT_SLOTS_SORTED_BY_INDEX) {
++            ItemStack itemStack = this.equipment.get(slot);
++            if (!itemStack.isEmpty() && itemStack.is(tag)) {
++                return true;
++            }
++        }
++        // Leaf end - Remove iterators from Inventory
+ 
+         return false;
+     }
+ 
+     public boolean contains(final Predicate<ItemStack> predicate) {
+-        for (ItemStack stack : this) {
+-            if (predicate.test(stack)) {
+-                return true;
+-            }
+-        }
++        // Leaf start - Remove iterators from Inventory
++        for (int i = 0, size = this.items.size(); i < size; i++) {
++            ItemStack stack = this.items.get(i);
++            if (predicate.test(stack)) {
++                return true;
++            }
++        }
++        for (EquipmentSlot slot : EQUIPMENT_SLOTS_SORTED_BY_INDEX) {
++            ItemStack stack = this.equipment.get(slot);
++            if (predicate.test(stack)) {
++                return true;
++            }
++        }
++        // Leaf end - Remove iterators from Inventory
+ 
+         return false;
+     }
+@@ -624,9 +_,12 @@
+     }
+ 
+     public void fillStackedContents(final StackedItemContents contents) {
+-        for (ItemStack itemStack : this.items) {
++        // Leaf start - Remove iterators from Inventory
++        for (int i = 0, size = this.items.size(); i < size; i++) {
++            ItemStack itemStack = this.items.get(i);
+             contents.accountSimpleStack(itemStack);
+         }
++        // Leaf end - Remove iterators from Inventory
+     }
+ 
+     public ItemStack removeFromSelected(final boolean all) {

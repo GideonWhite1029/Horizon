@@ -9,7 +9,7 @@ import org.jetbrains.annotations.NotNull;
 import java.lang.reflect.Type;
 import java.util.UUID;
 
-public class UUIDSerializer implements JsonSerializer<UUID> {
+public final class UUIDSerializer implements JsonSerializer<UUID> {
 
     @Override
     public JsonElement serialize(@NotNull UUID src, Type typeOfSrc, JsonSerializationContext context) {

@@ -9,31 +9,40 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.food.FoodData;
+import net.minecraft.world.level.gamerules.GameRules;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @HorizonProtocol.Register(namespace = "appleskin")
 public class AppleSkinProtocol implements HorizonProtocol {
 
     public static final String PROTOCOL_ID = "appleskin";
 
-    private static final Identifier SATURATION_KEY = id("saturation");
-    private static final Identifier EXHAUSTION_KEY = id("exhaustion");
-    private static final Identifier NATURAL_REGENERATION_KEY = id("natural_regeneration");
+    private static final String SATURATION_CHANNEL = "saturation";
+    private static final String EXHAUSTION_CHANNEL = "exhaustion";
+    private static final String NATURAL_REGENERATION_CHANNEL = "natural_regeneration";
+
+    private static final Identifier SATURATION_KEY = id(SATURATION_CHANNEL);
+    private static final Identifier EXHAUSTION_KEY = id(EXHAUSTION_CHANNEL);
+    private static final Identifier NATURAL_REGENERATION_KEY = id(NATURAL_REGENERATION_CHANNEL);
+    private static final Set<String> KNOWN_CHANNELS = Set.of(
+            SATURATION_CHANNEL,
+            EXHAUSTION_CHANNEL,
+            NATURAL_REGENERATION_CHANNEL
+    );
 
     private static final float MINIMUM_EXHAUSTION_CHANGE_THRESHOLD = 0.01F;
 
-    private static final Map<ServerPlayer, Float> previousSaturationLevels = new HashMap<>();
-    private static final Map<ServerPlayer, Float> previousExhaustionLevels = new HashMap<>();
-    private static final Map<ServerPlayer, Boolean> previousNaturalRegeneration = new HashMap<>();
+    private static final Map<UUID, Float> PREVIOUS_SATURATION_LEVELS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Float> PREVIOUS_EXHAUSTION_LEVELS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Boolean> PREVIOUS_NATURAL_REGENERATION = new ConcurrentHashMap<>();
 
-    private static final Map<UUID, Set<String>> subscribedChannels = new HashMap<>();
+    private static final Map<UUID, Set<String>> SUBSCRIBED_CHANNELS = new ConcurrentHashMap<>();
 
     @Contract("_ -> new")
     public static Identifier id(String path) {
@@ -42,55 +51,69 @@ public class AppleSkinProtocol implements HorizonProtocol {
 
     @ProtocolHandler.PlayerJoin
     public static void onPlayerLoggedIn(@NotNull ServerPlayer player) {
-        resetPlayerData(player);
+        resetPlayerData(player.getUUID());
     }
 
     @ProtocolHandler.PlayerLeave
     public static void onPlayerLoggedOut(@NotNull ServerPlayer player) {
-        subscribedChannels.remove(player.getUUID());
-        resetPlayerData(player);
+        UUID playerId = player.getUUID();
+        SUBSCRIBED_CHANNELS.remove(playerId);
+        resetPlayerData(playerId);
     }
 
     @ProtocolHandler.MinecraftRegister(onlyNamespace = true)
     public static void onPlayerSubscribed(@NotNull Context context, Identifier id) {
-        subscribedChannels.computeIfAbsent(context.profile().id(), k -> new HashSet<>()).add(id.getPath());
+        String channel = id.getPath();
+        if (!KNOWN_CHANNELS.contains(channel)) {
+            return;
+        }
+        SUBSCRIBED_CHANNELS
+                .computeIfAbsent(context.profile().id(), ignored -> ConcurrentHashMap.newKeySet())
+                .add(channel);
     }
 
     @ProtocolHandler.Ticker
     public static void tick() {
-        for (Map.Entry<UUID, Set<String>> entry : subscribedChannels.entrySet()) {
-            ServerPlayer player = MinecraftServer.getServer().getPlayerList().getPlayer(entry.getKey());
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server == null) {
+            return;
+        }
+        for (Map.Entry<UUID, Set<String>> entry : SUBSCRIBED_CHANNELS.entrySet()) {
+            UUID playerId = entry.getKey();
+            ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             if (player == null) {
+                SUBSCRIBED_CHANNELS.remove(playerId);
+                resetPlayerData(playerId);
                 continue;
             }
 
             FoodData data = player.getFoodData();
             for (String channel : entry.getValue()) {
                 switch (channel) {
-                    case "saturation" -> {
+                    case SATURATION_CHANNEL -> {
                         float saturation = data.getSaturationLevel();
-                        Float previousSaturation = previousSaturationLevels.get(player);
+                        Float previousSaturation = PREVIOUS_SATURATION_LEVELS.get(playerId);
                         if (previousSaturation == null || saturation != previousSaturation) {
                             ProtocolUtils.sendBytebufPacket(player, SATURATION_KEY, buf -> buf.writeFloat(saturation));
-                            previousSaturationLevels.put(player, saturation);
+                            PREVIOUS_SATURATION_LEVELS.put(playerId, saturation);
                         }
                     }
 
-                    case "exhaustion" -> {
+                    case EXHAUSTION_CHANNEL -> {
                         float exhaustion = data.exhaustionLevel;
-                        Float previousExhaustion = previousExhaustionLevels.get(player);
+                        Float previousExhaustion = PREVIOUS_EXHAUSTION_LEVELS.get(playerId);
                         if (previousExhaustion == null || Math.abs(exhaustion - previousExhaustion) >= MINIMUM_EXHAUSTION_CHANGE_THRESHOLD) {
                             ProtocolUtils.sendBytebufPacket(player, EXHAUSTION_KEY, buf -> buf.writeFloat(exhaustion));
-                            previousExhaustionLevels.put(player, exhaustion);
+                            PREVIOUS_EXHAUSTION_LEVELS.put(playerId, exhaustion);
                         }
                     }
 
-                    case "natural_regeneration" -> {
-                        boolean regeneration = player.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.NATURAL_HEALTH_REGENERATION);
-                        Boolean previousRegeneration = previousNaturalRegeneration.get(player);
+                    case NATURAL_REGENERATION_CHANNEL -> {
+                        boolean regeneration = player.level().getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION);
+                        Boolean previousRegeneration = PREVIOUS_NATURAL_REGENERATION.get(playerId);
                         if (previousRegeneration == null || regeneration != previousRegeneration) {
                             ProtocolUtils.sendBytebufPacket(player, NATURAL_REGENERATION_KEY, buf -> buf.writeBoolean(regeneration));
-                            previousNaturalRegeneration.put(player, regeneration);
+                            PREVIOUS_NATURAL_REGENERATION.put(playerId, regeneration);
                         }
                     }
                 }
@@ -100,19 +123,37 @@ public class AppleSkinProtocol implements HorizonProtocol {
 
     @ProtocolHandler.ReloadServer
     public static void onServerReload() {
-        disableAllPlayer();
+        resetAllPlayerData();
     }
 
+    /**
+     * Removes all per-player state and subscriptions. Kept public for compatibility;
+     * server reload uses {@link #resetAllPlayerData()} so existing clients keep their subscriptions.
+     */
     public static void disableAllPlayer() {
-        for (ServerPlayer player : MinecraftServer.getServer().getPlayerList().getPlayers()) {
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server == null) {
+            SUBSCRIBED_CHANNELS.clear();
+            PREVIOUS_EXHAUSTION_LEVELS.clear();
+            PREVIOUS_SATURATION_LEVELS.clear();
+            PREVIOUS_NATURAL_REGENERATION.clear();
+            return;
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             onPlayerLoggedOut(player);
         }
     }
 
-    private static void resetPlayerData(@NotNull ServerPlayer player) {
-        previousExhaustionLevels.remove(player);
-        previousSaturationLevels.remove(player);
-        previousNaturalRegeneration.remove(player);
+    private static void resetAllPlayerData() {
+        PREVIOUS_EXHAUSTION_LEVELS.clear();
+        PREVIOUS_SATURATION_LEVELS.clear();
+        PREVIOUS_NATURAL_REGENERATION.clear();
+    }
+
+    private static void resetPlayerData(UUID playerId) {
+        PREVIOUS_EXHAUSTION_LEVELS.remove(playerId);
+        PREVIOUS_SATURATION_LEVELS.remove(playerId);
+        PREVIOUS_NATURAL_REGENERATION.remove(playerId);
     }
 
     @Override
@@ -125,4 +166,3 @@ public class AppleSkinProtocol implements HorizonProtocol {
         return HorizonConfig.appleskinEnable;
     }
 }
-

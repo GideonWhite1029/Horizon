@@ -1,0 +1,51 @@
+--- a/net/minecraft/world/level/storage/PlayerDataStorage.java
++++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -32,20 +_,34 @@
+ 
+     public void save(final Player player) {
+         if (io.papermc.paper.configuration.GlobalConfiguration.get().players.disableSaving) return; // Spigot
++        // Horizon start - Async playerdata save
++        final CompoundTag dataToStore;
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+             TagValueOutput output = TagValueOutput.createWithContext(reporter, player.registryAccess());
+             player.saveWithoutId(output);
++            dataToStore = output.buildResult().copy();
++        } catch (Exception exception) {
++            LOGGER.warn("Failed to encode player data for {}", player.getPlainTextName(), exception);
++            return;
++        }
++        final String id = player.getStringUUID();
++        final String playerName = player.getPlainTextName();
++        dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.saveAsync(() -> this.writePlayerData(id, playerName, dataToStore));
++    }
++
++    private void writePlayerData(final String id, final String playerName, final CompoundTag dataToStore) {
++        try {
+             Path playerDirPath = this.playerDir.toPath();
+-            Path tmpFile = Files.createTempFile(playerDirPath, player.getStringUUID() + "-", ".dat");
+-            CompoundTag dataToStore = output.buildResult();
++            Path tmpFile = Files.createTempFile(playerDirPath, id + "-", ".dat");
+             NbtIo.writeCompressed(dataToStore, tmpFile);
+-            Path realFile = playerDirPath.resolve(player.getStringUUID() + ".dat");
+-            Path oldFile = playerDirPath.resolve(player.getStringUUID() + ".dat_old");
++            Path realFile = playerDirPath.resolve(id + ".dat");
++            Path oldFile = playerDirPath.resolve(id + ".dat_old");
+             Util.safeReplaceFile(realFile, tmpFile, oldFile);
+-        } catch (Exception ignored) {
+-            LOGGER.warn("Failed to save player data for {}", player.getPlainTextName(), ignored); // Paper - Print exception
++        } catch (Exception exception) {
++            LOGGER.warn("Failed to save player data for {}", playerName, exception);
+         }
+     }
++    // Horizon end - Async playerdata save
+ 
+     private void backup(final NameAndId nameAndId, final String suffix) {
+         Path playerDirPath = this.playerDir.toPath();
+@@ -91,6 +_,7 @@
+     }
+ 
+     public Optional<CompoundTag> load(final NameAndId nameAndId) {
++        dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - read the latest save
+         Optional<CompoundTag> optTag = this.load(nameAndId, ".dat");
+         if (optTag.isEmpty()) {
+             this.backup(nameAndId, ".dat");

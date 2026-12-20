@@ -1,0 +1,24 @@
+--- a/src/main/java/org/purpurmc/purpur/PurpurConfig.java
++++ b/src/main/java/org/purpurmc/purpur/PurpurConfig.java
+@@ -40,15 +_,16 @@
+ 
+ @SuppressWarnings("unused")
+ public class PurpurConfig {
+-    private static final String HEADER = "This is the main configuration file for Purpur.\n"
++    private static final String HEADER = "This Horizon configuration file contains settings inherited from Purpur.\n" // Horizon - update configuration branding and support links
+             + "As you can see, there's tons to configure. Some options may impact gameplay, so use\n"
+             + "with caution, and make sure you know what each option does before configuring.\n"
+             + "\n"
+-            + "If you need help with the configuration or have any questions related to Purpur,\n"
+-            + "join us in our Discord guild.\n"
++            + "If you need help with the configuration or have any questions related to Horizon,\n"
++            + "visit our GitHub repository.\n"
+             + "\n"
+-            + "Website: https://purpurmc.org \n"
+-            + "Docs: https://purpurmc.org/docs \n";
++            + "Website: https://github.com/GideonWhite1029/Horizon\n"
++            + "Issues: https://github.com/GideonWhite1029/Horizon/issues\n"
++            + "Purpur settings reference: https://purpurmc.org/docs\n";
+     private static File CONFIG_FILE;
+     public static YamlConfiguration config;
+ 

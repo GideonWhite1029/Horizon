@@ -1,0 +1,29 @@
+--- a/net/minecraft/server/Main.java
++++ b/net/minecraft/server/Main.java
+@@ -134,7 +_,7 @@
+             settings.forceSave();
+             // Paper start
+             if (options.has("forceUpgrade") || options.has("recreateRegionFiles")) {
+-                LOGGER.error("World upgrade and region file recreation are not yet implemented in Paper 26.1.");
++                LOGGER.error("World upgrade and region file recreation are not yet implemented in Horizon."); // Horizon - Rebrand
+                 return;
+             }
+             // Paper end
+@@ -170,7 +_,7 @@
+             // Paper start - eula system property
+             boolean eulaAgreed = Boolean.getBoolean("com.mojang.eula.agree");
+             if (eulaAgreed) {
+-                LOGGER.warn("You have used the Paper command line EULA agreement flag.");
++                LOGGER.warn("You have used the Horizon command line EULA agreement flag."); // Horizon - Rebrand
+                 LOGGER.warn("By using this setting you are indicating your agreement to Mojang's EULA (https://aka.ms/MinecraftEULA).");
+                 LOGGER.warn("If you do not agree to the above EULA please stop your server and remove this flag immediately.");
+             } else if (!eula.hasAgreedToEULA()) {
+@@ -447,7 +_,7 @@
+         final boolean recreateRegionFiles
+     ) {
+         throw new UnsupportedOperationException(
+-            "World upgrade and region file recreation are not yet implemented in Paper 26.1."
++            "World upgrade and region file recreation are not yet implemented in Horizon." // Horizon - Rebrand
+         );
+         /*
+         LOGGER.info("Forcing world upgrade! {}", storageSource.getLevelId()); // CraftBukkit

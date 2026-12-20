@@ -27,7 +27,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-// copy form https://github.com/lucko/spark/blob/master/spark-paper/src/main/java/me/lucko/spark/paper/PaperServerConfigProvider.java
+// Copied from https://github.com/lucko/spark/blob/master/spark-paper/src/main/java/me/lucko/spark/paper/PaperServerConfigProvider.java
 public class HorizonServerConfigProvider extends ServerConfigProvider {
     private static final Map<String, ConfigParser> FILES;
     private static final Collection<String> HIDDEN_PATHS;
@@ -38,7 +38,7 @@ public class HorizonServerConfigProvider extends ServerConfigProvider {
 
     private static class YamlConfigParser implements ConfigParser {
         public static final YamlConfigParser INSTANCE = new YamlConfigParser();
-        protected static final Gson GSON = new GsonBuilder()
+        static final Gson GSON = new GsonBuilder()
             .registerTypeAdapter(MemorySection.class, (JsonSerializer<MemorySection>) (obj, type, ctx) -> ctx.serialize(obj.getValues(false)))
             .create();
 

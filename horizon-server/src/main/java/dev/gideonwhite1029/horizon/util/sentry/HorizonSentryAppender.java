@@ -10,6 +10,7 @@ import io.sentry.SentryLevel;
 import io.sentry.protocol.Message;
 import io.sentry.protocol.User;
 
+import java.lang.reflect.Type;
 import java.util.Map;
 
 import org.apache.logging.log4j.Level;
@@ -20,10 +21,22 @@ import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.filter.AbstractFilter;
 
+/**
+ * Log4j appender forwarding log events and breadcrumbs to Sentry.
+ */
 public class HorizonSentryAppender extends AbstractAppender {
 
     private static final org.apache.logging.log4j.Logger LOGGER = LogManager.getLogger(HorizonSentryAppender.class.getSimpleName());
     private static final Gson GSON = new Gson();
+    private static final Type EVENT_FIELDS_TYPE = new TypeToken<Map<String, String>>() {
+    }.getType();
+    private static final String CONTEXT_PLAYER_ID = "horizonsentry_playerid";
+    private static final String CONTEXT_PLAYER_NAME = "horizonsentry_playername";
+    private static final String CONTEXT_PLUGIN_NAME = "horizonsentry_pluginname";
+    private static final String CONTEXT_PLUGIN_VERSION = "horizonsentry_pluginversion";
+    private static final String CONTEXT_EVENT_DATA = "horizonsentry_eventdata";
+    private static final String IGNORED_LOGGER_PREFIX = "dev.gideonwhite1029.horizon.sentry";
+
     private final Level logLevel;
 
     public HorizonSentryAppender(Level logLevel) {
@@ -33,18 +46,16 @@ public class HorizonSentryAppender extends AbstractAppender {
 
     @Override
     public void append(LogEvent logEvent) {
-        if (logEvent.getLevel().isMoreSpecificThan(logLevel) && (logEvent.getThrown() != null || !HorizonConfig.onlyLogThrown)) {
-            try {
+        try {
+            final boolean sendAsException = logEvent.getLevel().isMoreSpecificThan(logLevel)
+                    && (logEvent.getThrown() != null || !HorizonConfig.onlyLogThrown);
+            if (sendAsException) {
                 logException(logEvent);
-            } catch (Exception e) {
-                LOGGER.warn("Failed to log event with sentry", e);
-            }
-        } else {
-            try {
+            } else {
                 logBreadcrumb(logEvent);
-            } catch (Exception e) {
-                LOGGER.warn("Failed to log event with sentry", e);
             }
+        } catch (Exception e) {
+            LOGGER.warn("Failed to log event with sentry", e);
         }
     }
 
@@ -52,32 +63,32 @@ public class HorizonSentryAppender extends AbstractAppender {
         SentryEvent event = new SentryEvent(e.getThrown());
 
         Message sentryMessage = new Message();
-        sentryMessage.setMessage(e.getMessage().getFormattedMessage());
+        sentryMessage.setMessage(formatMessage(e));
+        event.setMessage(sentryMessage);
 
-        event.setThrowable(e.getThrown());
         event.setLevel(getLevel(e.getLevel()));
         event.setLogger(e.getLoggerName());
         event.setTransaction(e.getLoggerName());
         event.setExtra("thread_name", e.getThreadName());
 
-        boolean hasContext = e.getContextData() != null;
-
-        if (hasContext && e.getContextData().containsKey("horizonsentry_playerid")) {
+        final String playerId = contextValue(e, CONTEXT_PLAYER_ID);
+        if (playerId != null) {
             User user = new User();
-            user.setId(e.getContextData().getValue("horizonsentry_playerid"));
-            user.setUsername(e.getContextData().getValue("horizonsentry_playername"));
+            user.setId(playerId);
+            user.setUsername(contextValue(e, CONTEXT_PLAYER_NAME));
             event.setUser(user);
         }
 
-        if (hasContext && e.getContextData().containsKey("horizonsentry_pluginname")) {
-            event.setExtra("plugin.name", e.getContextData().getValue("horizonsentry_pluginname"));
-            event.setExtra("plugin.version", e.getContextData().getValue("horizonsentry_pluginversion"));
-            event.setTransaction(e.getContextData().getValue("horizonsentry_pluginname"));
+        final String pluginName = contextValue(e, CONTEXT_PLUGIN_NAME);
+        if (pluginName != null) {
+            event.setExtra("plugin.name", pluginName);
+            event.setExtra("plugin.version", contextValue(e, CONTEXT_PLUGIN_VERSION));
+            event.setTransaction(pluginName);
         }
 
-        if (hasContext && e.getContextData().containsKey("horizonsentry_eventdata")) {
-            Map<String, String> eventFields = GSON.fromJson((String) e.getContextData().getValue("horizonsentry_eventdata"), new TypeToken<Map<String, String>>() {
-            }.getType());
+        final String eventData = contextValue(e, CONTEXT_EVENT_DATA);
+        if (eventData != null) {
+            Map<String, String> eventFields = GSON.fromJson(eventData, EVENT_FIELDS_TYPE);
             if (eventFields != null) {
                 event.setExtra("event", eventFields);
             }
@@ -92,9 +103,17 @@ public class HorizonSentryAppender extends AbstractAppender {
         breadcrumb.setLevel(getLevel(e.getLevel()));
         breadcrumb.setCategory(e.getLoggerName());
         breadcrumb.setType(e.getLoggerName());
-        breadcrumb.setMessage(e.getMessage().getFormattedMessage());
+        breadcrumb.setMessage(formatMessage(e));
 
         Sentry.addBreadcrumb(breadcrumb);
+    }
+
+    private static String formatMessage(LogEvent e) {
+        return e.getMessage() != null ? e.getMessage().getFormattedMessage() : "";
+    }
+
+    private static String contextValue(LogEvent e, String key) {
+        return e.getContextData() != null ? e.getContextData().getValue(key) : null;
     }
 
     private SentryLevel getLevel(Level level) {
@@ -126,7 +145,7 @@ public class HorizonSentryAppender extends AbstractAppender {
         }
 
         private Result filter(String loggerName) {
-            return loggerName != null && loggerName.startsWith("dev.gideonwhite1029.horizon.sentry") ? Result.DENY
+            return loggerName != null && loggerName.startsWith(IGNORED_LOGGER_PREFIX) ? Result.DENY
                     : Result.NEUTRAL;
         }
     }

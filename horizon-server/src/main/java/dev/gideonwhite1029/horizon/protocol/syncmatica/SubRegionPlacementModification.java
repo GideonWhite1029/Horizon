@@ -3,6 +3,7 @@ package dev.gideonwhite1029.horizon.protocol.syncmatica;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -29,26 +30,34 @@ public class SubRegionPlacementModification {
             return null;
         }
 
-        final String name = obj.get("name").getAsString();
-        final JsonArray arr = obj.get("position").getAsJsonArray();
-        if (arr.size() != 3) {
+        try {
+            final String name = obj.get("name").getAsString();
+            if (!obj.get("position").isJsonArray()) {
+                return null;
+            }
+            final JsonArray arr = obj.get("position").getAsJsonArray();
+            if (arr.size() != 3) {
+                return null;
+            }
+
+            final BlockPos position = new BlockPos(arr.get(0).getAsInt(), arr.get(1).getAsInt(), arr.get(2).getAsInt());
+            final Rotation rotation = Rotation.valueOf(obj.get("rotation").getAsString());
+            final Mirror mirror = Mirror.valueOf(obj.get("mirror").getAsString());
+
+            return new SubRegionPlacementModification(name, position, rotation, mirror);
+        } catch (final RuntimeException e) {
+            HorizonLogger.LOGGER.warning("Invalid syncmatica subregion modification in JSON", e);
             return null;
         }
-
-        final BlockPos position = new BlockPos(arr.get(0).getAsInt(), arr.get(1).getAsInt(), arr.get(2).getAsInt());
-        final Rotation rotation = Rotation.valueOf(obj.get("rotation").getAsString());
-        final Mirror mirror = Mirror.valueOf(obj.get("mirror").getAsString());
-
-        return new SubRegionPlacementModification(name, position, rotation, mirror);
     }
 
     public JsonObject toJson() {
         final JsonObject obj = new JsonObject();
 
         final JsonArray arr = new JsonArray();
-        arr.add(position.getX());
-        arr.add(position.getY());
-        arr.add(position.getZ());
+        arr.add(new JsonPrimitive(position.getX()));
+        arr.add(new JsonPrimitive(position.getY()));
+        arr.add(new JsonPrimitive(position.getZ()));
         obj.add("position", arr);
 
         obj.add("name", new JsonPrimitive(name));

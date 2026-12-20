@@ -7,15 +7,15 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class ExchangeTarget {
 
-    private final List<Exchange> ongoingExchanges = new ArrayList<>();
+    private final List<Exchange> ongoingExchanges = new CopyOnWriteArrayList<>();
     private final ServerGamePacketListenerImpl client;
-    private FeatureSet features;
+    private FeatureSet features = new FeatureSet(List.of());
 
     public ExchangeTarget(final ServerGamePacketListenerImpl client) {
         this.client = client;
@@ -30,7 +30,9 @@ public class ExchangeTarget {
     }
 
     public void setFeatureSet(final FeatureSet f) {
-        features = f;
+        if (f != null) {
+            features = f;
+        }
     }
 
     public Collection<Exchange> getExchanges() {

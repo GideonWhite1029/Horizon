@@ -1,0 +1,43 @@
+--- a/net/minecraft/world/entity/projectile/Projectile.java
++++ b/net/minecraft/world/entity/projectile/Projectile.java
+@@ -62,6 +_,40 @@
+         super(type, level);
+     }
+ 
++    // Horizon start - Pufferfish: reduce projectile chunk loading
++    private static int loadedThisTick = 0;
++    private static int loadedTick;
++    private int loadedLifetime = 0;
++
++    @Override
++    public void setPos(final double x, final double y, final double z) {
++        if (this.level() instanceof ServerLevel serverLevel) {
++            final int currentTick = net.minecraft.server.MinecraftServer.currentTick;
++            if (loadedTick != currentTick) {
++                loadedTick = currentTick;
++                loadedThisTick = 0;
++            }
++            final int previousX = Mth.floor(this.getX()) >> 4;
++            final int previousZ = Mth.floor(this.getZ()) >> 4;
++            final int newX = Mth.floor(x) >> 4;
++            final int newZ = Mth.floor(z) >> 4;
++            if (previousX != newX || previousZ != newZ) {
++                final boolean isLoaded = serverLevel.getChunkSource().getChunkAtIfLoadedImmediately(newX, newZ) != null;
++                if (!isLoaded) {
++                    if (loadedThisTick >= dev.gideonwhite1029.horizon.HorizonConfig.maxProjectileLoadsPerTick) {
++                        if (++this.loadedLifetime > dev.gideonwhite1029.horizon.HorizonConfig.maxProjectileLoadsPerProjectile) {
++                            this.discard();
++                        }
++                        return;
++                    }
++                    loadedThisTick++;
++                }
++            }
++        }
++        super.setPos(x, y, z);
++    }
++    // Horizon end - Pufferfish: reduce projectile chunk loading
++
+     @Override
+     protected void applyImplicitComponents(final DataComponentGetter components) {
+         this.applyImplicitComponentIfPresent(components, DataComponents.CAN_BREAK);

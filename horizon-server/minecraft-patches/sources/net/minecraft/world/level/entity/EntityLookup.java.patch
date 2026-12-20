@@ -1,0 +1,13 @@
+--- a/net/minecraft/world/level/entity/EntityLookup.java
++++ b/net/minecraft/world/level/entity/EntityLookup.java
+@@ -31,6 +_,10 @@
+ 
+     public void add(final T entity) {
+         UUID uuid = entity.getUUID();
++        if (this.byId.containsKey(entity.getId())) {
++            LOGGER.error("Duplicate entity ID {}, rejecting entity {} (UUID: {})", entity.getId(), entity, uuid);
++            return;
++        }
+         if (this.byUuid.containsKey(uuid)) {
+             LOGGER.warn("Duplicate entity UUID {}: {}", uuid, entity);
+             // Paper start - extra debug info

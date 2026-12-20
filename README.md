@@ -43,17 +43,17 @@ dependencies {
 ```
 
 ## Build
-To build a paperclip jar, you need to run the following command. You can find the jar in build/libs(Note: JDK17 or JDK21 is needed)
+Build the Paperclip jar with JDK 25. The jar is written to `horizon-server/build/libs/`.
 
- ```shell
- ./gradlew applyAllPatches && ./gradlew createMojmapPaperclipJar
+```shell
+./gradlew applyAllPatches && ./gradlew createPaperclipJar
 ```
 
 ## About Issue
 When you meet any problems, just ask us, we will do our best to solve it, but remember to state your problem clear and provide enough logs etc.
 
 ## Contributing
-This readme will eventually contain instructions regarding the patch system. For now, visit Horizon's [CONTRIBUTING.md](https://github.com/GideonWhite1029/Horizon/blob/ver/1.21.4/CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for instructions on working with patches.
 
 ## Thank you
 Thanks to these projects below. Horizon just mix some of their patches together.

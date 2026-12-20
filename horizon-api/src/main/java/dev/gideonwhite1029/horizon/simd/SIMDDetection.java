@@ -1,23 +1,31 @@
 package dev.gideonwhite1029.horizon.simd;
 
+/**
+ * Result holder and entry point for optional SIMD support detection.
+ */
 public class SIMDDetection {
 
-    private static boolean isInitialized = false;
-    static int intVectorBitSize;
-    static int floatVectorBitSize;
-    static int intElementSize;
-    static int floatElementSize;
-    static boolean supportingJavaVersion;
-    static boolean testRunStarted;
-    static boolean testRunCompleted;
-    static boolean unsupportingLaneSize;
-    static boolean isEnabled;
+    private static final System.Logger LOGGER = System.getLogger(SIMDDetection.class.getName());
+
+    private static volatile boolean isInitialized = false;
+    static volatile int intVectorBitSize;
+    static volatile int floatVectorBitSize;
+    static volatile int intElementSize;
+    static volatile int floatElementSize;
+    static volatile boolean supportingJavaVersion;
+    static volatile boolean testRunStarted;
+    static volatile boolean testRunCompleted;
+    static volatile boolean unsupportingLaneSize;
+    static volatile boolean isEnabled;
 
     @SuppressWarnings("deprecation")
     public static void initialize() {
         try {
             SIMDChecker.initialize();
-        } catch (Throwable ignored) {}
+        } catch (Throwable failure) {
+            // SIMD is an optional optimization; initialization failures disable it.
+            LOGGER.log(System.Logger.Level.DEBUG, "SIMD initialization failed; SIMD disabled", failure);
+        }
     }
 
     static void setInitialized() {
@@ -61,16 +69,7 @@ public class SIMDDetection {
     }
 
     public static int getJavaVersion() {
-        // https://stackoverflow.com/a/2591122
-        String version = System.getProperty("java.version");
-        if(version.startsWith("1.")) {
-            version = version.substring(2, 3);
-        } else {
-            int dot = version.indexOf(".");
-            if(dot != -1) { version = version.substring(0, dot); }
-        }
-        version = version.split("-")[0]; // Azul is stupid
-        return Integer.parseInt(version);
+        return Runtime.version().feature();
     }
 
 }

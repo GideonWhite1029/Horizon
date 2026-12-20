@@ -1,0 +1,32 @@
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -455,7 +_,7 @@
+         profiler.push("livingEntityBaseTick");
+         if (this.isAlive() && this.level() instanceof ServerLevel level) {
+             boolean isPlayer = this instanceof Player;
+-            if (this.isInWall()) {
++            if (this.shouldCheckForSuffocation() && this.isInWall()) { // Horizon - Pufferfish: optimize suffocation
+                 this.hurtServer(level, this.damageSources().inWall(), 1.0F);
+             } else if (isPlayer && !level.getWorldBorder().isWithinBounds(this.getBoundingBox())) {
+                 double dist = level.getWorldBorder().getDistanceToBorder(this) + level.getWorldBorder().getSafeZone();
+@@ -4897,6 +_,20 @@
+     public boolean isInWall() {
+         return !this.isSleeping() && super.isInWall();
+     }
++
++    // Horizon start - Pufferfish: optimize suffocation
++    public boolean couldPossiblyBeHurt(final float amount) {
++        if ((float) this.getInvulnerableTime() > (float) this.invulnerableDuration / 2.0F && amount <= this.lastHurt) {
++            return false;
++        }
++        return true;
++    }
++
++    public boolean shouldCheckForSuffocation() {
++        return !dev.gideonwhite1029.horizon.HorizonConfig.suffocationOptimization
++            || (this.tickCount % 10 == 0 && this.couldPossiblyBeHurt(1.0F));
++    }
++    // Horizon end - Pufferfish: optimize suffocation
+ 
+     public ItemStack getProjectile(final ItemStack heldWeapon) {
+         return ItemStack.EMPTY;

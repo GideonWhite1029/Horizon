@@ -30,16 +30,16 @@ public class EntryIngredient {
         @Override
         public void encode(@NotNull RegistryFriendlyByteBuf buffer, @NotNull EntryIngredient value) {
             ByteBufCodecs.writeCount(buffer, value.size(), Integer.MAX_VALUE);
-            value.stream().forEach(itemStack -> {
+            for (final ItemStack itemStack : value.array) {
                 buffer.writeIdentifier(ITEM_ID);
                 if (itemStack.isEmpty()) {
                     buffer.writeVarInt(0);
                 } else {
                     buffer.writeVarInt(itemStack.getCount());
                     ITEM_STREAM_CODEC.encode(buffer, itemStack.typeHolder());
-                    DataComponentPatch.STREAM_CODEC.encode(buffer, itemStack.components.asPatch());
+                    DataComponentPatch.STREAM_CODEC.encode(buffer, itemStack.getComponentsPatch());
                 }
-            });
+            }
         }
     };
     private static final EntryIngredient EMPTY = new EntryIngredient(new ItemStack[0]);
@@ -63,11 +63,13 @@ public class EntryIngredient {
     }
 
     public static EntryIngredient of(@NotNull ItemStack itemStack) {
-        return new EntryIngredient(new ItemStack[]{itemStack});
+        return new EntryIngredient(new ItemStack[]{itemStack.copy()});
     }
 
     public static EntryIngredient of(@NotNull ItemStack... itemStacks) {
-        return new EntryIngredient(Arrays.copyOf(itemStacks, itemStacks.length));
+        return new EntryIngredient(Arrays.stream(itemStacks)
+            .map(stack -> Objects.requireNonNull(stack, "itemStack").copy())
+            .toArray(ItemStack[]::new));
     }
 
     @SuppressWarnings("deprecation")
@@ -82,7 +84,7 @@ public class EntryIngredient {
     }
 
     public Stream<ItemStack> stream() {
-        return Arrays.stream(array);
+        return Arrays.stream(array).map(ItemStack::copy);
     }
 
     public boolean isEmpty() {

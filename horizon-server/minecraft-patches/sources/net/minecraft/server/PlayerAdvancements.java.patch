@@ -1,0 +1,14 @@
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -167,6 +_,11 @@
+     }
+ 
+     public boolean award(final AdvancementHolder holder, final String criterion) {
++        // Horizon start - spectator don't get advancement
++        if (dev.gideonwhite1029.horizon.HorizonConfig.spectatorDontGetAdvancement && player.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SPECTATOR) {
++            return false;
++        }
++        // Horizon end - spectator don't get advancement
+         boolean result = false;
+         AdvancementProgress progress = this.getOrStartProgress(holder);
+         boolean wasDone = progress.isDone();

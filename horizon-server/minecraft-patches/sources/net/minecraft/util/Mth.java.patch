@@ -1,0 +1,30 @@
+--- a/net/minecraft/util/Mth.java
++++ b/net/minecraft/util/Mth.java
+@@ -33,7 +_,7 @@
+     private static final int QUADRANT_OFFSET = 16384;
+     private static final double COS_OFFSET = 16384.0;
+     private static final double SIN_SCALE = 10430.378350470453;
+-    private static final float[] SIN = Util.make(new float[65536], sin -> {
++    public static final float[] SIN = Util.make(new float[65536], sin -> { // Horizon - public
+         for (int i = 0; i < sin.length; i++) {
+             sin[i] = (float)Math.sin(i / 10430.378350470453);
+         }
+@@ -54,13 +_,14 @@
+     private static final double[] COS_TAB = new double[257];
+ 
+     public static float sin(final double i) {
+-        return i >= 0.0 ? SIN[(int)((long)(i * 10430.378350470453 + 0.5) & 65535L)] : -SIN[(int)((long)(-i * 10430.378350470453 + 0.5) & 65535L)];
++        final int index = (int)((long)(Math.abs(i) * SIN_SCALE + 0.5) & SIN_MASK); // Horizon - CompactSineLUT
++        final float sine = dev.gideonwhite1029.horizon.util.CompactSineLUT.lookup(index);
++        return i >= 0.0 ? sine : -sine;
+     }
+ 
+     public static float cos(final double i) {
+-        return i >= 0.0
+-            ? SIN[(int)((long)(i * 10430.378350470453 + 16384.0 + 0.5) & 65535L)]
+-            : SIN[(int)((long)(-i * 10430.378350470453 + 16384.0 + 0.5) & 65535L)];
++        final int index = (int)((long)(Math.abs(i) * SIN_SCALE + 16384.0 + 0.5) & SIN_MASK); // Horizon - CompactSineLUT
++        return dev.gideonwhite1029.horizon.util.CompactSineLUT.lookup(index);
+     }
+ 
+     public static float sqrt(final float x) {

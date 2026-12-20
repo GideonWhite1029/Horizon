@@ -1,10 +1,11 @@
 package dev.gideonwhite1029.horizon.protocol.rei.transfer;
 
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import dev.gideonwhite1029.horizon.protocol.rei.transfer.slot.SlotAccessor;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 
-import java.util.HashMap;
 import java.util.List;
 
 public class NewInputSlotCrafter<T extends AbstractContainerMenu> extends InputSlotCrafter<T> {
@@ -12,7 +13,7 @@ public class NewInputSlotCrafter<T extends AbstractContainerMenu> extends InputS
     protected final List<SlotAccessor> inventorySlots;
     protected final List<List<ItemStack>> inputs;
 
-    public NewInputSlotCrafter(T container, List<SlotAccessor> inputSlots, List<SlotAccessor> inventorySlots, List<List<ItemStack>> inputs) {
+    public NewInputSlotCrafter(final T container, final List<SlotAccessor> inputSlots, final List<SlotAccessor> inventorySlots, final List<List<ItemStack>> inputs) {
         super(container);
         this.inputSlots = inputSlots;
         this.inventorySlots = inventorySlots;
@@ -35,8 +36,8 @@ public class NewInputSlotCrafter<T extends AbstractContainerMenu> extends InputS
     }
 
     @Override
-    protected void populateRecipeFinder(ItemRecipeFinder recipeFinder) {
-        for (SlotAccessor slot : getInventorySlots()) {
+    protected void populateRecipeFinder(final ItemRecipeFinder recipeFinder) {
+        for (final SlotAccessor slot : getInventorySlots()) {
             recipeFinder.addNormalItem(slot.getItemStack());
         }
     }
@@ -49,17 +50,21 @@ public class NewInputSlotCrafter<T extends AbstractContainerMenu> extends InputS
 
     @Override
     protected void cleanInputs() {
-        for (SlotAccessor slot : getInputSlots()) {
-            org.bukkit.inventory.ItemStack bukkitStack = slot.getItemStack().getBukkitStack();
+        for (final SlotAccessor slot : getInputSlots()) {
+            final var bukkitStack = CraftItemStack.asBukkitCopy(slot.getItemStack());
             if (bukkitStack.getType().isAir()) {
                 continue;
             }
-            HashMap<Integer, org.bukkit.inventory.ItemStack> notAdded = player.getBukkitEntity().getInventory().addItem(bukkitStack);
+            final var notAdded = player.getBukkitEntity().getInventory().addItem(bukkitStack);
             if (notAdded.isEmpty()) {
                 slot.setItemStack(ItemStack.EMPTY);
             } else {
-                org.bukkit.inventory.ItemStack remain = notAdded.values().iterator().next();
-                slot.setItemStack(ItemStack.fromBukkitCopy(remain));
+                final var leftovers = notAdded.values().iterator();
+                final var remain = leftovers.next();
+                slot.setItemStack(CraftItemStack.asNMSCopy(remain));
+                while (leftovers.hasNext()) {
+                    HorizonLogger.LOGGER.warning("Unable to return all REI input items to inventory; dropped " + leftovers.next());
+                }
                 throw new IllegalStateException("rei.rei.no.slot.in.inv");
             }
         }

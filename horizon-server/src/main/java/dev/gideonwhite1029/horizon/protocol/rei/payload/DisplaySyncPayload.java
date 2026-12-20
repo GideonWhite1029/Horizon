@@ -14,6 +14,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
@@ -25,24 +26,34 @@ public record DisplaySyncPayload(
     long version
 ) implements HorizonCustomPayload {
 
+    public DisplaySyncPayload {
+        displays = displays == null ? List.of() : List.copyOf(displays);
+    }
+
     public static final StreamCodec<? super RegistryFriendlyByteBuf, DisplaySyncPayload> STREAM_CODEC = StreamCodec.composite(
         SyncType.STREAM_CODEC,
         DisplaySyncPayload::syncType,
         Display.dispatchCodec().apply(codec -> new StreamCodec<RegistryFriendlyByteBuf, Display>() {
                 @Override
                 public void encode(@NotNull RegistryFriendlyByteBuf buf, @NotNull Display display) {
-                    RegistryFriendlyByteBuf tmpBuf = new RegistryFriendlyByteBuf(Unpooled.buffer(), buf.registryAccess());
+                    final RegistryFriendlyByteBuf tmpBuf = new RegistryFriendlyByteBuf(Unpooled.buffer(), buf);
+                    boolean encoded = false;
                     try {
                         codec.encode(tmpBuf, display);
-                    } catch (Exception e) {
-                        tmpBuf.release();
-                        buf.writeBoolean(false);
+                        encoded = true;
+                    } catch (final Exception e) {
                         HorizonLogger.LOGGER.warning("Failed to encode display: " + display, e);
-                        return;
                     }
-                    buf.writeBoolean(true);
-                    RegistryFriendlyByteBuf.writeByteArray(buf, ByteBufUtil.getBytes(tmpBuf));
-                    tmpBuf.release();
+                    try {
+                        if (encoded) {
+                            buf.writeBoolean(true);
+                            RegistryFriendlyByteBuf.writeByteArray(buf, ByteBufUtil.getBytes(tmpBuf));
+                        } else {
+                            buf.writeBoolean(false);
+                        }
+                    } finally {
+                        tmpBuf.release();
+                    }
                 }
 
                 @NotNull

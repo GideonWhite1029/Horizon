@@ -1,0 +1,37 @@
+--- a/src/main/java/org/bukkit/map/MapPalette.java
++++ b/src/main/java/org/bukkit/map/MapPalette.java
+@@ -1,6 +_,7 @@
+ package org.bukkit.map;
+ 
+ import com.google.common.base.Preconditions;
++import dev.gideonwhite1029.horizon.simd.SIMDDetection; // Horizon - Pufferfish: optimize map rendering
+ import java.awt.Color;
+ import java.awt.Graphics2D;
+ import java.awt.Image;
+@@ -35,7 +_,7 @@
+     }
+ 
+     @NotNull
+-    static final Color[] colors = {
++    public static final Color[] colors = { // Horizon - Pufferfish: public access for SIMD map rendering
+         // Start generate - MapPalette#colors
+         new Color(0x00000000, true),
+         new Color(0x00000000, true),
+@@ -394,9 +_,15 @@
+         temp.getRGB(0, 0, temp.getWidth(), temp.getHeight(), pixels, 0, temp.getWidth());
+ 
+         byte[] result = new byte[temp.getWidth() * temp.getHeight()];
+-        for (int i = 0; i < pixels.length; i++) {
+-            result[i] = matchColor(new Color(pixels[i], true));
++        // Horizon start - Pufferfish: optimize map rendering
++        if (SIMDDetection.isEnabled()) {
++            dev.gideonwhite1029.horizon.simd.VectorMapPalette.matchColorVectorized(pixels, result);
++        } else {
++            for (int i = 0; i < pixels.length; i++) {
++                result[i] = matchColor(new Color(pixels[i], true));
++            }
+         }
++        // Horizon end - Pufferfish: optimize map rendering
+         return result;
+     }
+ 

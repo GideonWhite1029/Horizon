@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/item/crafting/SmithingTrimRecipe.java
++++ b/net/minecraft/world/item/crafting/SmithingTrimRecipe.java
+@@ -109,6 +_,12 @@
+         return Optional.of(this.addition);
+     }
+ 
++    // Horizon start - REI: expose trim pattern accessor
++    public Holder<TrimPattern> pattern() {
++        return pattern;
++    }
++    // Horizon end - REI: expose trim pattern accessor
++
+     @Override
+     public RecipeSerializer<SmithingTrimRecipe> getSerializer() {
+         return SERIALIZER;

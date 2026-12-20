@@ -1,9 +1,10 @@
+import io.papermc.paperweight.checkstyle.PaperCheckstyleExt
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     java // TODO java launcher tasks
-    id("io.papermc.paperweight.patcher") version "2.0.0-SNAPSHOT"
+    id("io.papermc.paperweight.patcher") version "2.0.0-beta.24"
 }
 
 val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
@@ -24,6 +25,11 @@ paperweight {
             outputFile = file("horizon-api/build.gradle.kts")
             patchFile = file("horizon-api/build.gradle.kts.patch")
         }
+        patchFile {
+            path = "purpur-checkstyle/build.gradle.kts"
+            outputFile = file("horizon-checkstyle/build.gradle.kts")
+            patchFile = file("horizon-checkstyle/build.gradle.kts.patch")
+        }
         patchRepo("paperApi") {
             upstreamPath = "paper-api"
             patchesDir = file("horizon-api/paper-patches")
@@ -35,17 +41,33 @@ paperweight {
             patchesDir = file("horizon-api/purpur-patches")
             outputDir = file("purpur-api")
         }
+        patchRepo("paperCheckstyle") {
+            upstreamPath = "paper-checkstyle"
+            excludes = setOf("build.gradle.kts")
+            patchesDir = file("horizon-checkstyle/paper-patches")
+            outputDir = file("paper-checkstyle")
+        }
+        patchRepo("paperCheckstyleConfig") {
+            upstreamPath = ".checkstyle"
+            patchesDir = file("horizon-checkstyle/config-patches")
+            outputDir = file(".checkstyle")
+        }
     }
 }
 
 subprojects {
     apply(plugin = "java-library")
     apply(plugin = "maven-publish")
+    apply(plugin = "io.papermc.paperweight.paper-checkstyle")
 
     extensions.configure<JavaPluginExtension> {
         toolchain {
             languageVersion = JavaLanguageVersion.of(25)
         }
+    }
+
+    dependencies {
+        "checkstyle"(project(":horizon-checkstyle"))
     }
 
     tasks.withType<JavaCompile> {

@@ -1,5 +1,6 @@
 package dev.gideonwhite1029.horizon.protocol.syncmatica.exchange;
 
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import dev.gideonwhite1029.horizon.protocol.syncmatica.PacketType;
 import dev.gideonwhite1029.horizon.protocol.syncmatica.ServerPlacement;
 import io.netty.buffer.Unpooled;
@@ -41,8 +42,7 @@ public class UploadExchange extends AbstractExchange {
         packetBuf.readUUID();
         if (id.equals(PacketType.RECEIVED_LITEMATIC.identifier)) {
             send();
-        }
-        if (id.equals(PacketType.CANCEL_LITEMATIC.identifier)) {
+        } else if (id.equals(PacketType.CANCEL_LITEMATIC.identifier)) {
             close(false);
         }
     }
@@ -52,8 +52,8 @@ public class UploadExchange extends AbstractExchange {
         try {
             bytesRead = inputStream.read(buffer);
         } catch (final IOException e) {
+            HorizonLogger.LOGGER.warning("Failed to read litematic for upload " + toUpload.getId(), e);
             close(true);
-            e.printStackTrace();
             return;
         }
         if (bytesRead == -1) {
@@ -64,17 +64,17 @@ public class UploadExchange extends AbstractExchange {
     }
 
     private void sendData(final int bytesRead) {
-        final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-        FriendlyByteBuf.writeUUID(toUpload.getId());
-        FriendlyByteBuf.writeInt(bytesRead);
-        FriendlyByteBuf.writeBytes(buffer, 0, bytesRead);
-        getPartner().sendPacket(PacketType.SEND_LITEMATIC.identifier, FriendlyByteBuf);
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeUUID(toUpload.getId());
+        buf.writeInt(bytesRead);
+        buf.writeBytes(buffer, 0, bytesRead);
+        getPartner().sendPacket(PacketType.SEND_LITEMATIC.identifier, buf);
     }
 
     private void sendFinish() {
-        final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-        FriendlyByteBuf.writeUUID(toUpload.getId());
-        getPartner().sendPacket(PacketType.FINISHED_LITEMATIC.identifier, FriendlyByteBuf);
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeUUID(toUpload.getId());
+        getPartner().sendPacket(PacketType.FINISHED_LITEMATIC.identifier, buf);
         succeed();
     }
 
@@ -88,14 +88,14 @@ public class UploadExchange extends AbstractExchange {
         try {
             inputStream.close();
         } catch (final IOException e) {
-            e.printStackTrace();
+            HorizonLogger.LOGGER.warning("Failed to close litematic upload stream for " + toUpload.getId(), e);
         }
     }
 
     @Override
     protected void sendCancelPacket() {
-        final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-        FriendlyByteBuf.writeUUID(toUpload.getId());
-        getPartner().sendPacket(PacketType.CANCEL_LITEMATIC.identifier, FriendlyByteBuf);
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeUUID(toUpload.getId());
+        getPartner().sendPacket(PacketType.CANCEL_LITEMATIC.identifier, buf);
     }
 }

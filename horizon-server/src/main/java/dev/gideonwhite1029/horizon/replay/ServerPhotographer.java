@@ -13,22 +13,34 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.jetbrains.annotations.NotNull;
+
 import java.io.File;
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
+/**
+ * Server-side player entity that records replay packets for a camera.
+ */
 public class ServerPhotographer extends ServerPlayer {
 
-    private static final List<ServerPhotographer> photographers = new CopyOnWriteArrayList<>();
+    private static final List<ServerPhotographer> PHOTOGRAPHERS = new CopyOnWriteArrayList<>();
+    private static final String REPLAY_DIRECTORY = "replay";
+    private static final int CHUNK_MOVE_INTERVAL_TICKS = 10;
+    private static final double FOLLOW_TELEPORT_DISTANCE_SQR = 1024.0D;
+    private static final Pattern PHOTOGRAPHER_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{4,16}$");
 
     public PhotographerCreateState createState;
     private ServerPlayer followPlayer;
     private Recorder recorder;
     private File saveFile;
     private Vec3 lastPos;
+    private final AtomicBoolean removed = new AtomicBoolean(false);
 
     private ServerPhotographer(MinecraftServer server, ServerLevel world, GameProfile profile) {
         super(server, world, profile, ClientInformation.createDefault());
@@ -49,19 +61,18 @@ public class ServerPhotographer extends ServerPlayer {
 
         ServerPhotographer photographer = new ServerPhotographer(server, world, profile);
         photographer.absSnapTo(state.loc.x(), state.loc.y(), state.loc.z(), state.loc.getYaw(), state.loc.getPitch());
-        photographer.recorder = new Recorder(photographer, state.option, new File("replay", state.id));
-        photographer.saveFile = new File("replay", state.id + ".mcpr");
+        photographer.recorder = new Recorder(photographer, state.option, new File(REPLAY_DIRECTORY, state.id));
+        photographer.saveFile = new File(REPLAY_DIRECTORY, state.id + ".mcpr");
         photographer.createState = state;
 
-        MinecraftServer.getServer().getPlayerList().placeNewPhotographer(photographer.recorder, photographer, world);
         photographer.recorder.start();
-        photographer.level().chunkSource.move(photographer);
+        server.getPlayerList().placeNewPhotographer(photographer.recorder, photographer, world);
+        photographer.recorder.startPlaying();
+        photographer.level().getChunkSource().move(photographer);
         photographer.setInvisible(true);
-        photographers.add(photographer);
+        PHOTOGRAPHERS.add(photographer);
 
         HorizonLogger.LOGGER.info("Photographer " + state.id + " created");
-
-        // TODO record distance
 
         return photographer;
     }
@@ -71,9 +82,9 @@ public class ServerPhotographer extends ServerPlayer {
         super.tick();
         super.doTick();
 
-        if (this.server.getTickCount() % 10 == 0) {
+        if (this.server.getTickCount() % CHUNK_MOVE_INTERVAL_TICKS == 0) {
             connection.resetPosition();
-            this.level().chunkSource.move(this);
+            this.level().getChunkSource().move(this);
         }
 
         if (this.followPlayer != null) {
@@ -84,7 +95,7 @@ public class ServerPhotographer extends ServerPlayer {
             } else if (this.getCamera() != this.followPlayer || this.getCamera().level() != this.level()) {
                 this.getBukkitPlayer().teleport(this.followPlayer.getBukkitEntity().getLocation());
                 this.setCamera(this.followPlayer);
-            } else if (this.followPlayer.position().distanceToSqr(this.position()) > 1024D) {
+            } else if (this.followPlayer.position().distanceToSqr(this.position()) > FOLLOW_TELEPORT_DISTANCE_SQR) {
                 this.getBukkitPlayer().teleport(this.followPlayer.getBukkitEntity().getLocation());
             }
         }
@@ -110,6 +121,7 @@ public class ServerPhotographer extends ServerPlayer {
 
     @Override
     public void setHealth(float health) {
+        // Photographer entities cannot take damage and have no health to modify.
     }
 
     public void remove(boolean async) {
@@ -117,8 +129,11 @@ public class ServerPhotographer extends ServerPlayer {
     }
 
     public void remove(boolean async, boolean save) {
+        if (!removed.compareAndSet(false, true)) {
+            return;
+        }
         super.remove(RemovalReason.KILLED);
-        photographers.remove(this);
+        PHOTOGRAPHERS.remove(this);
         this.recorder.stop();
         this.server.getPlayerList().removePhotographer(this);
 
@@ -154,7 +169,7 @@ public class ServerPhotographer extends ServerPlayer {
     }
 
     public static ServerPhotographer getPhotographer(String id) {
-        for (ServerPhotographer photographer : photographers) {
+        for (ServerPhotographer photographer : PHOTOGRAPHERS) {
             if (photographer.createState.id.equals(id)) {
                 return photographer;
             }
@@ -163,7 +178,7 @@ public class ServerPhotographer extends ServerPlayer {
     }
 
     public static ServerPhotographer getPhotographer(UUID uuid) {
-        for (ServerPhotographer photographer : photographers) {
+        for (ServerPhotographer photographer : PHOTOGRAPHERS) {
             if (photographer.getUUID().equals(uuid)) {
                 return photographer;
             }
@@ -172,7 +187,7 @@ public class ServerPhotographer extends ServerPlayer {
     }
 
     public static List<ServerPhotographer> getPhotographers() {
-        return photographers;
+        return Collections.unmodifiableList(PHOTOGRAPHERS);
     }
 
     public Photographer getBukkitPlayer() {
@@ -186,13 +201,16 @@ public class ServerPhotographer extends ServerPlayer {
     }
 
     public static boolean isCreateLegal(@NotNull String name) {
-        if (!name.matches("^[a-zA-Z0-9_]{4,16}$")) {
+        if (!PHOTOGRAPHER_ID_PATTERN.matcher(name).matches()) {
             return false;
         }
 
         return Bukkit.getPlayerExact(name) == null && ServerPhotographer.getPhotographer(name) == null;
     }
 
+    /**
+     * Input state for creating a photographer.
+     */
     public static class PhotographerCreateState {
 
         public RecorderOption option;
@@ -209,7 +227,7 @@ public class ServerPhotographer extends ServerPlayer {
             try {
                 return createPhotographer(this);
             } catch (IOException e) {
-                e.printStackTrace();
+                HorizonLogger.LOGGER.severe("Failed to create photographer " + id, e);
             }
             return null;
         }

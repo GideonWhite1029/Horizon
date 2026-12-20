@@ -103,7 +103,7 @@ public class SmithingDisplay extends Display {
         }
 
         @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-        public static Trimming of(List<EntryIngredient> inputs, List<EntryIngredient> outputs, Optional<SmithingRecipeType> type, Optional<Identifier> location, Holder<TrimPattern> pattern) {
+        private static Trimming of(List<EntryIngredient> inputs, List<EntryIngredient> outputs, Optional<SmithingRecipeType> type, Optional<Identifier> location, Holder<TrimPattern> pattern) {
             throw new UnsupportedOperationException();
         }
 

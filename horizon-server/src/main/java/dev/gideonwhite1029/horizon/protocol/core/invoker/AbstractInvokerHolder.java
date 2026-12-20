@@ -7,6 +7,9 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
+/**
+ * Base holder for a validated reflective protocol handler method.
+ */
 public abstract class AbstractInvokerHolder<T> {
 
     protected final HorizonProtocol owner;

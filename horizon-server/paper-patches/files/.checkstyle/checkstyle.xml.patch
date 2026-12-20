@@ -1,0 +1,12 @@
+--- a/.checkstyle/checkstyle.xml
++++ b/.checkstyle/checkstyle.xml
+@@ -6,6 +_,9 @@
+     <module name="BeforeExecutionExclusionFileFilter">
+         <property name="fileNamePattern" value="[\\/]purpur-server[\\/]src[\\/]minecraft[\\/]"/>
+     </module>
++    <module name="BeforeExecutionExclusionFileFilter">
++        <property name="fileNamePattern" value="[\\/]horizon-server[\\/]src[\\/]minecraft[\\/]"/>
++    </module>
+     <!--generated sources are written by the generator, so we don't control their format-->
+     <module name="BeforeExecutionExclusionFileFilter">
+         <property name="fileNamePattern" value="[\\/]paper-server[\\/]src[\\/]generated[\\/]"/>

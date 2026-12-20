@@ -1,0 +1,13 @@
+--- a/net/minecraft/server/network/ServerConnectionListener.java
++++ b/net/minecraft/server/network/ServerConnectionListener.java
+@@ -72,8 +_,8 @@
+             }
+             // Paper end - Warn people with console access that HAProxy is in use.
+             // Paper start - Use Velocity cipher
+-            ServerConnectionListener.LOGGER.info("Paper: Using " + com.velocitypowered.natives.util.Natives.compress.getLoadedVariant() + " compression from Velocity.");
+-            ServerConnectionListener.LOGGER.info("Paper: Using " + com.velocitypowered.natives.util.Natives.cipher.getLoadedVariant() + " cipher from Velocity.");
++            ServerConnectionListener.LOGGER.info("Using {} compression from Velocity.", com.velocitypowered.natives.util.Natives.compress.getLoadedVariant()); // Horizon - drop Paper branding from network logs
++            ServerConnectionListener.LOGGER.info("Using {} cipher from Velocity.", com.velocitypowered.natives.util.Natives.cipher.getLoadedVariant()); // Horizon - drop Paper branding from network logs
+             // Paper end - Use Velocity cipher
+             this.channels
+                 .add(

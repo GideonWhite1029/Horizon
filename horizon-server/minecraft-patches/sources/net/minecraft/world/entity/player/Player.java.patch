@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/player/Player.java
++++ b/net/minecraft/world/entity/player/Player.java
+@@ -189,6 +_,7 @@
+     public int burpDelay = 0; // Purpur - Burp delay
+     public boolean canPortalInstant = false; // Purpur - Add portal permission bypass
+     public int sixRowEnderchestSlotCount = -1; // Purpur - Barrels and enderchests 6 rows
++    public boolean elytraAeronauticsNoChunk = false; // Horizon - Elytra aeronautics
+ 
+     // CraftBukkit start
+     public boolean fauxSleeping;

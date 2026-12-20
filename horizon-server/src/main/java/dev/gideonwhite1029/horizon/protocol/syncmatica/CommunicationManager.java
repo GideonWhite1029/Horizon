@@ -2,6 +2,7 @@ package dev.gideonwhite1029.horizon.protocol.syncmatica;
 
 import com.mojang.authlib.GameProfile;
 import dev.gideonwhite1029.horizon.HorizonConfig;
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import dev.gideonwhite1029.horizon.protocol.core.HorizonProtocol;
 import dev.gideonwhite1029.horizon.protocol.core.ProtocolHandler;
 import dev.gideonwhite1029.horizon.protocol.syncmatica.exchange.*;
@@ -14,41 +15,45 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+/**
+ * Handles syncmatica protocol exchanges and maintains shared placement/download state.
+ * Shared collections are concurrent because they are touched by protocol and scheduler threads.
+ */
 @HorizonProtocol.Register(namespace = "syncmatica")
 public class CommunicationManager implements HorizonProtocol {
 
-    protected static final Collection<ExchangeTarget> broadcastTargets = new ArrayList<>();
-    protected static final Map<UUID, Boolean> downloadState = new HashMap<>();
-    protected static final Map<UUID, Exchange> modifyState = new HashMap<>();
-    protected static final Rotation[] rotOrdinals = Rotation.values();
-    protected static final Mirror[] mirOrdinals = Mirror.values();
-    private static final Map<UUID, List<ServerPlacement>> downloadingFile = new HashMap<>();
-    private static final Map<ExchangeTarget, ServerPlayer> playerMap = new HashMap<>();
+    private static final Collection<ExchangeTarget> broadcastTargets = new CopyOnWriteArrayList<>();
+    private static final Map<UUID, Boolean> downloadState = new ConcurrentHashMap<>();
+    private static final Map<UUID, Exchange> modifyState = new ConcurrentHashMap<>();
+    private static final Rotation[] ROT_ORDINALS = Rotation.values();
+    private static final Mirror[] MIR_ORDINALS = Mirror.values();
+    private static final Map<UUID, List<ServerPlacement>> downloadingFile = new ConcurrentHashMap<>();
+    private static final Map<ExchangeTarget, ServerPlayer> playerMap = new ConcurrentHashMap<>();
     private static final int MAX_SUBREGIONS = 1024;
     private static final int MAX_PENDING_DOWNLOADS_PER_PLAYER = 10;
-    private static final Map<UUID, Integer> pendingDownloadsByPlayer = new HashMap<>();
+    private static final Map<UUID, Integer> pendingDownloadsByPlayer = new ConcurrentHashMap<>();
 
-    public CommunicationManager() {
-    }
-
+    @Nullable
     public static GameProfile getGameProfile(final ExchangeTarget exchangeTarget) {
-        return playerMap.get(exchangeTarget).getGameProfile();
+        final ServerPlayer player = playerMap.get(exchangeTarget);
+        return player == null ? null : player.getGameProfile();
     }
 
     @ProtocolHandler.PlayerJoin
-    public static void onPlayerJoin(ServerPlayer player) {
+    public static void onPlayerJoin(final ServerPlayer player) {
         final ExchangeTarget newPlayer = player.connection.exchangeTarget;
         final VersionHandshakeServer hi = new VersionHandshakeServer(newPlayer);
         playerMap.put(newPlayer, player);
@@ -58,45 +63,49 @@ public class CommunicationManager implements HorizonProtocol {
     }
 
     @ProtocolHandler.PlayerLeave
-    public static void onPlayerLeave(ServerPlayer player) {
+    public static void onPlayerLeave(final ServerPlayer player) {
         final ExchangeTarget oldPlayer = player.connection.exchangeTarget;
         final Collection<Exchange> potentialMessageTarget = oldPlayer.getExchanges();
-        if (potentialMessageTarget != null) {
-            for (final Exchange target : potentialMessageTarget) {
-                target.close(false);
-                handleExchange(target);
-            }
+        for (final Exchange target : potentialMessageTarget) {
+            target.close(false);
+            handleExchange(target);
         }
         broadcastTargets.remove(oldPlayer);
         playerMap.remove(oldPlayer);
-        pendingDownloadsByPlayer.remove(player.getUUID());
+        synchronized (pendingDownloadsByPlayer) {
+            pendingDownloadsByPlayer.remove(player.getUUID());
+        }
     }
 
     @ProtocolHandler.PayloadReceiver(payload = SyncmaticaPayload.class)
-    public static void onPacketGet(ServerPlayer player, SyncmaticaPayload payload) {
+    public static void onPacketGet(final ServerPlayer player, final SyncmaticaPayload payload) {
         onPacket(player.connection.exchangeTarget, payload.packetType(), payload.data());
     }
 
     public static void onPacket(final @NotNull ExchangeTarget source, final Identifier id, final FriendlyByteBuf packetBuf) {
-        Exchange handler = null;
-        final Collection<Exchange> potentialMessageTarget = source.getExchanges();
-        if (potentialMessageTarget != null) {
-            for (final Exchange target : potentialMessageTarget) {
-                if (target.checkPacket(id, packetBuf)) {
-                    target.handle(id, packetBuf);
-                    handler = target;
-                    break;
+        try {
+            Exchange handler = null;
+            final Collection<Exchange> potentialMessageTarget = source.getExchanges();
+            if (potentialMessageTarget != null) {
+                for (final Exchange target : potentialMessageTarget) {
+                    if (target.checkPacket(id, packetBuf)) {
+                        target.handle(id, packetBuf);
+                        handler = target;
+                        break;
+                    }
                 }
             }
-        }
-        if (handler == null) {
-            handle(source, id, packetBuf);
-        } else if (handler.isFinished()) {
-            notifyClose(handler);
+            if (handler == null) {
+                handle(source, id, packetBuf);
+            } else if (handler.isFinished()) {
+                notifyClose(handler);
+            }
+        } catch (final RuntimeException e) {
+            HorizonLogger.LOGGER.warning("Failed to handle syncmatica packet " + id + " from " + source, e);
         }
     }
 
-    protected static void handle(ExchangeTarget source, @NotNull Identifier id, FriendlyByteBuf packetBuf) {
+    protected static void handle(final ExchangeTarget source, final @NotNull Identifier id, final FriendlyByteBuf packetBuf) {
         if (id.equals(PacketType.REQUEST_LITEMATIC.identifier)) {
             final UUID syncmaticaId = packetBuf.readUUID();
             final ServerPlacement placement = SyncmaticaProtocol.getSyncmaticManager().getPlacement(syncmaticaId);
@@ -104,11 +113,14 @@ public class CommunicationManager implements HorizonProtocol {
                 return;
             }
             final File toUpload = SyncmaticaProtocol.getFileStorage().getLocalLitematic(placement);
+            if (toUpload == null) {
+                return;
+            }
             final UploadExchange upload;
             try {
                 upload = new UploadExchange(placement, toUpload, source);
             } catch (final FileNotFoundException e) {
-                e.printStackTrace();
+                HorizonLogger.LOGGER.warning("Failed to open litematic for upload " + placement.getId(), e);
                 return;
             }
             startExchange(upload);
@@ -121,38 +133,34 @@ public class CommunicationManager implements HorizonProtocol {
                 return;
             }
 
-            final GameProfile profile = playerMap.get(source).getGameProfile();
+            final ServerPlayer sourcePlayer = playerMap.get(source);
+            if (sourcePlayer == null) {
+                cancelShare(source, placement);
+                return;
+            }
+            final GameProfile profile = sourcePlayer.getGameProfile();
             final PlayerIdentifier playerIdentifier = SyncmaticaProtocol.getPlayerIdentifierProvider().createOrGet(profile);
             if (!placement.getOwner().equals(playerIdentifier)) {
                 placement.setOwner(playerIdentifier);
                 placement.setLastModifiedBy(playerIdentifier);
             }
 
-            if (!SyncmaticaProtocol.getFileStorage().getLocalState(placement).isLocalFileReady()) {
-                if (SyncmaticaProtocol.getFileStorage().getLocalState(placement) == LocalLitematicState.DOWNLOADING_LITEMATIC) {
-                    downloadingFile.computeIfAbsent(placement.getHash(), key -> new ArrayList<>()).add(placement);
+            final LocalLitematicState localState = SyncmaticaProtocol.getFileStorage().getLocalState(placement);
+            if (!localState.isLocalFileReady()) {
+                if (localState == LocalLitematicState.DOWNLOADING_LITEMATIC) {
+                    downloadingFile.computeIfAbsent(placement.getHash(), ignored -> new CopyOnWriteArrayList<>()).add(placement);
                     return;
                 }
-                final ServerPlayer sourcePlayer = playerMap.get(source);
-                final UUID playerUUID = sourcePlayer != null ? sourcePlayer.getUUID() : null;
-                if (playerUUID != null) {
-                    final int pending = pendingDownloadsByPlayer.getOrDefault(playerUUID, 0);
-                    if (pending >= MAX_PENDING_DOWNLOADS_PER_PLAYER) {
-                        cancelShare(source, placement);
-                        return;
-                    }
-                    pendingDownloadsByPlayer.merge(playerUUID, 1, Integer::sum);
+                final UUID playerUUID = sourcePlayer.getUUID();
+                if (!reservePendingDownload(playerUUID)) {
+                    cancelShare(source, placement);
+                    return;
                 }
                 try {
                     download(placement, source);
                 } catch (final Exception e) {
-                    if (playerUUID != null) {
-                        pendingDownloadsByPlayer.merge(playerUUID, -1, Integer::sum);
-                        if (pendingDownloadsByPlayer.getOrDefault(playerUUID, 0) <= 0) {
-                            pendingDownloadsByPlayer.remove(playerUUID);
-                        }
-                    }
-                    e.printStackTrace();
+                    releasePendingDownload(playerUUID);
+                    HorizonLogger.LOGGER.warning("Failed to start litematic download " + placement.getId(), e);
                 }
                 return;
             }
@@ -163,23 +171,26 @@ public class CommunicationManager implements HorizonProtocol {
         if (id.equals(PacketType.REMOVE_SYNCMATIC.identifier)) {
             final UUID placementId = packetBuf.readUUID();
             final ServerPlacement placement = SyncmaticaProtocol.getSyncmaticManager().getPlacement(placementId);
-            if (placement != null) {
-                if (!getGameProfile(source).id().equals(placement.getOwner().uuid)) {
-                    return;
-                }
-
-                final Exchange modifier = getModifier(placement);
-                if (modifier != null) {
-                    modifier.close(true);
-                    notifyClose(modifier);
-                }
-                SyncmaticaProtocol.getSyncmaticManager().removePlacement(placement);
-                for (final ExchangeTarget client : broadcastTargets) {
-                    final FriendlyByteBuf newPacketBuf = new FriendlyByteBuf(Unpooled.buffer());
-                    newPacketBuf.writeUUID(placement.getId());
-                    client.sendPacket(PacketType.REMOVE_SYNCMATIC.identifier, newPacketBuf);
-                }
+            if (placement == null) {
+                return;
             }
+            final GameProfile profile = getGameProfile(source);
+            if (profile == null || !profile.id().equals(placement.getOwner().getUuid())) {
+                return;
+            }
+
+            final Exchange modifier = getModifier(placement);
+            if (modifier != null) {
+                modifier.close(true);
+                notifyClose(modifier);
+            }
+            SyncmaticaProtocol.getSyncmaticManager().removePlacement(placement);
+            for (final ExchangeTarget client : broadcastTargets) {
+                final FriendlyByteBuf newPacketBuf = new FriendlyByteBuf(Unpooled.buffer());
+                newPacketBuf.writeUUID(placement.getId());
+                client.sendPacket(PacketType.REMOVE_SYNCMATIC.identifier, newPacketBuf);
+            }
+            return;
         }
         if (id.equals(PacketType.MODIFY_REQUEST.identifier)) {
             final UUID placementId = packetBuf.readUUID();
@@ -188,50 +199,47 @@ public class CommunicationManager implements HorizonProtocol {
         }
     }
 
-    protected static void handleExchange(Exchange exchange) {
-        if (exchange instanceof DownloadExchange) {
-            final ServerPlacement p = ((DownloadExchange) exchange).getPlacement();
+    protected static void handleExchange(final Exchange exchange) {
+        if (exchange instanceof DownloadExchange downloadExchange) {
+            final ServerPlacement p = downloadExchange.getPlacement();
 
             final ServerPlayer downloaderPlayer = playerMap.get(exchange.getPartner());
             if (downloaderPlayer != null) {
-                final UUID playerUUID = downloaderPlayer.getUUID();
-                pendingDownloadsByPlayer.merge(playerUUID, -1, Integer::sum);
-                if (pendingDownloadsByPlayer.getOrDefault(playerUUID, 0) <= 0) {
-                    pendingDownloadsByPlayer.remove(playerUUID);
-                }
+                releasePendingDownload(downloaderPlayer.getUUID());
             }
 
+            final List<ServerPlacement> waitingPlacements = downloadingFile.remove(p.getHash());
             if (exchange.isSuccessful()) {
                 addPlacement(exchange.getPartner(), p);
-                if (downloadingFile.containsKey(p.getHash())) {
-                    for (final ServerPlacement placement : downloadingFile.get(p.getHash())) {
+                if (waitingPlacements != null) {
+                    for (final ServerPlacement placement : waitingPlacements) {
                         addPlacement(exchange.getPartner(), placement);
                     }
                 }
             } else {
                 cancelShare(exchange.getPartner(), p);
-                if (downloadingFile.containsKey(p.getHash())) {
-                    for (final ServerPlacement placement : downloadingFile.get(p.getHash())) {
+                if (waitingPlacements != null) {
+                    for (final ServerPlacement placement : waitingPlacements) {
                         cancelShare(exchange.getPartner(), placement);
                     }
                 }
             }
-
-            downloadingFile.remove(p.getHash());
             return;
         }
         if (exchange instanceof VersionHandshakeServer && exchange.isSuccessful()) {
-            broadcastTargets.add(exchange.getPartner());
+            if (!broadcastTargets.contains(exchange.getPartner())) {
+                broadcastTargets.add(exchange.getPartner());
+            }
         }
-        if (exchange instanceof ModifyExchangeServer && exchange.isSuccessful()) {
-            final ServerPlacement placement = ((ModifyExchangeServer) exchange).getPlacement();
+        if (exchange instanceof ModifyExchangeServer modifyExchange && exchange.isSuccessful()) {
+            final ServerPlacement placement = modifyExchange.getPlacement();
             for (final ExchangeTarget client : broadcastTargets) {
                 if (client.getFeatureSet().hasFeature(Feature.MODIFY)) {
                     final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
                     buf.writeUUID(placement.getId());
                     putPositionData(placement, buf, client);
                     if (client.getFeatureSet().hasFeature(Feature.CORE_EX)) {
-                        buf.writeUUID(placement.getLastModifiedBy().uuid);
+                        buf.writeUUID(placement.getLastModifiedBy().getUuid());
                         buf.writeUtf(placement.getLastModifiedBy().getName());
                     }
                     client.sendPacket(PacketType.MODIFY.identifier, buf);
@@ -257,9 +265,9 @@ public class CommunicationManager implements HorizonProtocol {
     }
 
     private static void cancelShare(final @NotNull ExchangeTarget source, final @NotNull ServerPlacement placement) {
-        final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-        FriendlyByteBuf.writeUUID(placement.getId());
-        source.sendPacket(PacketType.CANCEL_SHARE.identifier, FriendlyByteBuf);
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeUUID(placement.getId());
+        source.sendPacket(PacketType.CANCEL_SHARE.identifier, buf);
     }
 
     public static void sendMetaData(final ServerPlacement metaData, final ExchangeTarget target) {
@@ -275,9 +283,9 @@ public class CommunicationManager implements HorizonProtocol {
         buf.writeUUID(metaData.getHash());
 
         if (exchangeTarget.getFeatureSet().hasFeature(Feature.CORE_EX)) {
-            buf.writeUUID(metaData.getOwner().uuid);
+            buf.writeUUID(metaData.getOwner().getUuid());
             buf.writeUtf(metaData.getOwner().getName());
-            buf.writeUUID(metaData.getLastModifiedBy().uuid);
+            buf.writeUUID(metaData.getLastModifiedBy().getUuid());
             buf.writeUtf(metaData.getLastModifiedBy().getName());
         }
 
@@ -291,12 +299,13 @@ public class CommunicationManager implements HorizonProtocol {
         buf.writeInt(metaData.getMirror().ordinal());
 
         if (exchangeTarget.getFeatureSet().hasFeature(Feature.CORE_EX)) {
-            if (metaData.getSubRegionData().getModificationData() == null) {
+            final Map<String, SubRegionPlacementModification> modifications = metaData.getSubRegionData().getModificationData();
+            if (modifications == null) {
                 buf.writeInt(0);
                 return;
             }
 
-            final Collection<SubRegionPlacementModification> regionData = metaData.getSubRegionData().getModificationData().values();
+            final Collection<SubRegionPlacementModification> regionData = modifications.values();
             buf.writeInt(regionData.size());
 
             for (final SubRegionPlacementModification subPlacement : regionData) {
@@ -336,14 +345,14 @@ public class CommunicationManager implements HorizonProtocol {
         final String dimensionId = buf.readUtf(32767);
 
         final int rotIdx = buf.readInt();
-        if (rotIdx < 0 || rotIdx >= rotOrdinals.length) {
+        if (rotIdx < 0 || rotIdx >= ROT_ORDINALS.length) {
             throw new IllegalArgumentException("Invalid rotation ordinal: " + rotIdx);
         }
         final int mirIdx = buf.readInt();
-        if (mirIdx < 0 || mirIdx >= mirOrdinals.length) {
+        if (mirIdx < 0 || mirIdx >= MIR_ORDINALS.length) {
             throw new IllegalArgumentException("Invalid mirror ordinal: " + mirIdx);
         }
-        placement.move(dimensionId, pos, rotOrdinals[rotIdx], mirOrdinals[mirIdx]);
+        placement.move(dimensionId, pos, ROT_ORDINALS[rotIdx], MIR_ORDINALS[mirIdx]);
 
         if (exchangeTarget.getFeatureSet().hasFeature(Feature.CORE_EX)) {
             final SubRegionData subRegionData = placement.getSubRegionData();
@@ -352,35 +361,55 @@ public class CommunicationManager implements HorizonProtocol {
             if (rawLimit < 0) {
                 throw new IllegalArgumentException("Negative subregion count: " + rawLimit);
             }
-            final int limit = Math.min(rawLimit, MAX_SUBREGIONS);
-            for (int i = 0; i < limit; i++) {
+            if (rawLimit > MAX_SUBREGIONS) {
+                throw new IllegalArgumentException("Subregion count exceeds maximum of " + MAX_SUBREGIONS + ": " + rawLimit);
+            }
+            for (int i = 0; i < rawLimit; i++) {
                 final String subName = buf.readUtf(32767);
                 final BlockPos subPos = buf.readBlockPos();
                 final int subRotIdx = buf.readInt();
-                if (subRotIdx < 0 || subRotIdx >= rotOrdinals.length) {
+                if (subRotIdx < 0 || subRotIdx >= ROT_ORDINALS.length) {
                     throw new IllegalArgumentException("Invalid subregion rotation ordinal: " + subRotIdx);
                 }
                 final int subMirIdx = buf.readInt();
-                if (subMirIdx < 0 || subMirIdx >= mirOrdinals.length) {
+                if (subMirIdx < 0 || subMirIdx >= MIR_ORDINALS.length) {
                     throw new IllegalArgumentException("Invalid subregion mirror ordinal: " + subMirIdx);
                 }
-                subRegionData.modify(subName, subPos, rotOrdinals[subRotIdx], mirOrdinals[subMirIdx]);
+                subRegionData.modify(subName, subPos, ROT_ORDINALS[subRotIdx], MIR_ORDINALS[subMirIdx]);
             }
         }
     }
 
     public static void download(final ServerPlacement syncmatic, final ExchangeTarget source) throws NoSuchAlgorithmException, IOException {
-        if (!SyncmaticaProtocol.getFileStorage().getLocalState(syncmatic).isReadyForDownload()) {
-            throw new IllegalArgumentException(syncmatic.toString() + " is not ready for download local state is: " + SyncmaticaProtocol.getFileStorage().getLocalState(syncmatic).toString());
+        final LocalLitematicState localState = SyncmaticaProtocol.getFileStorage().getLocalState(syncmatic);
+        if (!localState.isReadyForDownload()) {
+            throw new IllegalArgumentException(syncmatic.toString() + " is not ready for download local state is: " + localState);
         }
         final File toDownload = SyncmaticaProtocol.getFileStorage().createLocalLitematic(syncmatic);
-        final Exchange downloadExchange = new DownloadExchange(syncmatic, toDownload, source);
+        final Exchange downloadExchange;
+        try {
+            downloadExchange = new DownloadExchange(syncmatic, toDownload, source);
+        } catch (final NoSuchAlgorithmException | IOException e) {
+            if (toDownload.exists() && !toDownload.delete()) {
+                HorizonLogger.LOGGER.warning("Failed to delete incomplete litematic file " + toDownload);
+            }
+            throw e;
+        }
         setDownloadState(syncmatic, true);
-        startExchange(downloadExchange);
+        try {
+            startExchange(downloadExchange);
+        } catch (final RuntimeException e) {
+            downloadExchange.close(false);
+            throw e;
+        }
     }
 
     public static void setDownloadState(final @NotNull ServerPlacement syncmatic, final boolean b) {
-        downloadState.put(syncmatic.getHash(), b);
+        if (b) {
+            downloadState.put(syncmatic.getHash(), Boolean.TRUE);
+        } else {
+            downloadState.remove(syncmatic.getHash());
+        }
     }
 
     public static boolean getDownloadState(final @NotNull ServerPlacement syncmatic) {
@@ -388,7 +417,11 @@ public class CommunicationManager implements HorizonProtocol {
     }
 
     public static void setModifier(final @NotNull ServerPlacement syncmatic, final Exchange exchange) {
-        modifyState.put(syncmatic.getHash(), exchange);
+        if (exchange == null) {
+            modifyState.remove(syncmatic.getHash());
+        } else {
+            modifyState.put(syncmatic.getHash(), exchange);
+        }
     }
 
     public static Exchange getModifier(final @NotNull ServerPlacement syncmatic) {
@@ -421,9 +454,36 @@ public class CommunicationManager implements HorizonProtocol {
             newPacketBuf.writeUtf(type.toString());
             newPacketBuf.writeUtf(identifier);
             client.sendPacket(PacketType.MESSAGE.identifier, newPacketBuf);
-        } else if (playerMap.containsKey(client)) {
+        } else {
             final ServerPlayer player = playerMap.get(client);
-            player.sendSystemMessage(Component.literal("Syncmatica " + type.toString() + " " + identifier));
+            if (player != null) {
+                player.sendSystemMessage(Component.literal("Syncmatica " + type + " " + identifier));
+            }
+        }
+    }
+
+    private static boolean reservePendingDownload(final UUID playerUUID) {
+        synchronized (pendingDownloadsByPlayer) {
+            final int pending = pendingDownloadsByPlayer.getOrDefault(playerUUID, 0);
+            if (pending >= MAX_PENDING_DOWNLOADS_PER_PLAYER) {
+                return false;
+            }
+            pendingDownloadsByPlayer.put(playerUUID, pending + 1);
+            return true;
+        }
+    }
+
+    private static void releasePendingDownload(final UUID playerUUID) {
+        if (playerUUID == null) {
+            return;
+        }
+        synchronized (pendingDownloadsByPlayer) {
+            final int pending = pendingDownloadsByPlayer.getOrDefault(playerUUID, 0) - 1;
+            if (pending <= 0) {
+                pendingDownloadsByPlayer.remove(playerUUID);
+            } else {
+                pendingDownloadsByPlayer.put(playerUUID, pending);
+            }
         }
     }
 

@@ -34,34 +34,39 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
 
+/**
+ * Bipartite matching finder used to match recipe ingredients against available item counts.
+ * The matching is adjusted with augmenting paths so that one item stack is not assigned to
+ * multiple ingredient slots.
+ */
 public class RecipeFinder<T, I extends RecipeFinder.Ingredient<T>> {
-    public final Reference2IntOpenHashMap<T> amounts = new Reference2IntOpenHashMap<>();
+    private final Reference2IntOpenHashMap<T> amounts = new Reference2IntOpenHashMap<>();
 
-    public boolean contains(T item) {
+    public boolean contains(final T item) {
         return this.amounts.getInt(item) > 0;
     }
 
-    boolean containsAtLeast(T object, int i) {
-        return this.amounts.getInt(object) >= i;
+    boolean containsAtLeast(final T item, final int requiredAmount) {
+        return this.amounts.getInt(item) >= requiredAmount;
     }
 
-    public void take(T item, int amount) {
-        int taken = this.amounts.addTo(item, -amount);
-        if (taken < amount) {
-            throw new IllegalStateException("Took " + amount + " items, but only had " + taken);
+    public void take(final T item, final int amount) {
+        final int remaining = this.amounts.addTo(item, -amount);
+        if (remaining < amount) {
+            throw new IllegalStateException("Took " + amount + " items, but only had " + remaining);
         }
     }
 
-    public void put(T item, int amount) {
+    public void put(final T item, final int amount) {
         this.amounts.addTo(item, amount);
     }
 
-    public boolean findRecipe(List<I> list, int maxCrafts, @Nullable BiConsumer<T, I> output) {
-        return new Filter(list).tryPick(maxCrafts, output);
+    public boolean findRecipe(final List<I> ingredients, final int maxCrafts, @Nullable final BiConsumer<T, I> output) {
+        return new Filter(ingredients).tryPick(maxCrafts, output);
     }
 
-    public int countRecipeCrafts(List<I> list, int maxCrafts, @Nullable BiConsumer<T, I> output) {
-        return new Filter(list).tryPickAll(maxCrafts, output);
+    public int countRecipeCrafts(final List<I> ingredients, final int maxCrafts, @Nullable final BiConsumer<T, I> output) {
+        return new Filter(ingredients).tryPickAll(maxCrafts, output);
     }
 
     public void clear() {
@@ -86,65 +91,64 @@ public class RecipeFinder<T, I extends RecipeFinder.Ingredient<T>> {
         }
 
         private void setInitialConnections() {
-            for (int i = 0; i < this.ingredientCount; i++) {
-                List<T> list = this.ingredients.get(i).elements();
+            for (int ingredientIndex = 0; ingredientIndex < this.ingredientCount; ingredientIndex++) {
+                final List<T> available = this.ingredients.get(ingredientIndex).elements();
 
-                for (int j = 0; j < this.itemCount; j++) {
-                    if (list.contains(this.items.get(j))) {
-                        this.setConnection(j, i);
+                for (int itemIndex = 0; itemIndex < this.itemCount; itemIndex++) {
+                    if (available.contains(this.items.get(itemIndex))) {
+                        this.setConnection(itemIndex, ingredientIndex);
                     }
                 }
             }
         }
 
-        public boolean tryPick(int maxCrafts, @Nullable BiConsumer<T, I> output) {
+        public boolean tryPick(final int maxCrafts, @Nullable final BiConsumer<T, I> output) {
             if (maxCrafts <= 0) {
                 return true;
-            } else {
-                int j = 0;
+            }
+            int satisfiedIngredients = 0;
 
-                while (true) {
-                    IntList intList = this.tryAssigningNewItem(maxCrafts);
-                    if (intList == null) {
-                        boolean bl = j == this.ingredientCount;
-                        boolean bl2 = bl && output != null;
-                        this.clearAllVisited();
-                        this.clearSatisfied();
+            while (true) {
+                final IntList path = this.tryAssigningNewItem(maxCrafts);
+                if (path == null) {
+                    final boolean allSatisfied = satisfiedIngredients == this.ingredientCount;
+                    final boolean emitOutput = allSatisfied && output != null;
+                    this.clearAllVisited();
+                    this.clearSatisfied();
 
-                        for (int l = 0; l < this.ingredientCount; l++) {
-                            for (int m = 0; m < this.itemCount; m++) {
-                                if (this.isAssigned(m, l)) {
-                                    this.unassign(m, l);
-                                    put(this.items.get(m), maxCrafts);
-                                    if (bl2) {
-                                        output.accept(this.items.get(m), this.ingredients.get(l));
-                                    }
-                                    break;
+                    for (int ingredientIndex = 0; ingredientIndex < this.ingredientCount; ingredientIndex++) {
+                        for (int itemIndex = 0; itemIndex < this.itemCount; itemIndex++) {
+                            if (this.isAssigned(itemIndex, ingredientIndex)) {
+                                this.unassign(itemIndex, ingredientIndex);
+                                put(this.items.get(itemIndex), maxCrafts);
+                                if (emitOutput) {
+                                    output.accept(this.items.get(itemIndex), this.ingredients.get(ingredientIndex));
                                 }
+                                break;
                             }
                         }
-
-                        assert this.data.get(this.residualOffset(), this.residualOffset() + this.residualCount()).isEmpty();
-
-                        return bl;
                     }
 
-                    int k = intList.getInt(0);
-                    take(this.items.get(k), maxCrafts);
-                    int l = intList.size() - 1;
-                    this.setSatisfied(intList.getInt(l));
-                    j++;
+                    assert this.data.get(this.residualOffset(), this.residualOffset() + this.residualCount()).isEmpty();
 
-                    for (int mx = 0; mx < intList.size() - 1; mx++) {
-                        if (isPathIndexItem(mx)) {
-                            int n = intList.getInt(mx);
-                            int o = intList.getInt(mx + 1);
-                            this.assign(n, o);
-                        } else {
-                            int n = intList.getInt(mx + 1);
-                            int o = intList.getInt(mx);
-                            this.unassign(n, o);
-                        }
+                    return allSatisfied;
+                }
+
+                final int firstItem = path.getInt(0);
+                take(this.items.get(firstItem), maxCrafts);
+                final int lastIngredient = path.getInt(path.size() - 1);
+                this.setSatisfied(lastIngredient);
+                satisfiedIngredients++;
+
+                for (int pathIndex = 0; pathIndex < path.size() - 1; pathIndex++) {
+                    if (isPathIndexItem(pathIndex)) {
+                        final int itemIndex = path.getInt(pathIndex);
+                        final int ingredientIndex = path.getInt(pathIndex + 1);
+                        this.assign(itemIndex, ingredientIndex);
+                    } else {
+                        final int itemIndex = path.getInt(pathIndex + 1);
+                        final int ingredientIndex = path.getInt(pathIndex);
+                        this.unassign(itemIndex, ingredientIndex);
                     }
                 }
             }
@@ -166,14 +170,14 @@ public class RecipeFinder<T, I extends RecipeFinder.Ingredient<T>> {
         }
 
         @Nullable
-        private IntList tryAssigningNewItem(int i) {
+        private IntList tryAssigningNewItem(final int maxCrafts) {
             this.clearAllVisited();
 
-            for (int j = 0; j < this.itemCount; j++) {
-                if (containsAtLeast(this.items.get(j), i)) {
-                    IntList intList = this.findNewItemAssignmentPath(j);
-                    if (intList != null) {
-                        return intList;
+            for (int itemIndex = 0; itemIndex < this.itemCount; itemIndex++) {
+                if (containsAtLeast(this.items.get(itemIndex), maxCrafts)) {
+                    final IntList path = this.findNewItemAssignmentPath(itemIndex);
+                    if (path != null) {
+                        return path;
                     }
                 }
             }
@@ -182,41 +186,43 @@ public class RecipeFinder<T, I extends RecipeFinder.Ingredient<T>> {
         }
 
         @Nullable
-        private IntList findNewItemAssignmentPath(int i) {
+        private IntList findNewItemAssignmentPath(final int startItem) {
             this.path.clear();
-            this.visitItem(i);
-            this.path.add(i);
+            this.visitItem(startItem);
+            this.path.add(startItem);
 
             while (!this.path.isEmpty()) {
-                int j = this.path.size();
-                int k = this.path.getInt(j - 1);
-                if (isPathIndexItem(j - 1)) {
-                    for (int l = 0; l < this.ingredientCount; l++) {
-                        if (!this.hasVisitedIngredient(l) && this.hasConnection(k, l) && !this.isAssigned(k, l)) {
-                            this.visitIngredient(l);
-                            this.path.add(l);
+                final int pathLength = this.path.size();
+                final int current = this.path.getInt(pathLength - 1);
+                if (isPathIndexItem(pathLength - 1)) {
+                    for (int ingredientIndex = 0; ingredientIndex < this.ingredientCount; ingredientIndex++) {
+                        if (!this.hasVisitedIngredient(ingredientIndex)
+                            && this.hasConnection(current, ingredientIndex)
+                            && !this.isAssigned(current, ingredientIndex)) {
+                            this.visitIngredient(ingredientIndex);
+                            this.path.add(ingredientIndex);
                             break;
                         }
                     }
                 } else {
-                    if (!this.isSatisfied(k)) {
+                    if (!this.isSatisfied(current)) {
                         return this.path;
                     }
 
-                    for (int lx = 0; lx < this.itemCount; lx++) {
-                        if (!this.hasVisitedItem(lx) && this.isAssigned(lx, k)) {
-                            assert this.hasConnection(lx, k);
+                    for (int itemIndex = 0; itemIndex < this.itemCount; itemIndex++) {
+                        if (!this.hasVisitedItem(itemIndex) && this.isAssigned(itemIndex, current)) {
+                            assert this.hasConnection(itemIndex, current);
 
-                            this.visitItem(lx);
-                            this.path.add(lx);
+                            this.visitItem(itemIndex);
+                            this.path.add(itemIndex);
                             break;
                         }
                     }
                 }
 
-                int l = this.path.size();
-                if (l == j) {
-                    this.path.removeInt(l - 1);
+                final int newLength = this.path.size();
+                if (newLength == pathLength) {
+                    this.path.removeInt(newLength - 1);
                 }
             }
 
@@ -340,14 +346,14 @@ public class RecipeFinder<T, I extends RecipeFinder.Ingredient<T>> {
         }
 
         private void visitItem(int i) {
-            this.data.set(this.getVisitiedItemIndex(i));
+            this.data.set(this.getVisitedItemIndex(i));
         }
 
         private boolean hasVisitedItem(int i) {
-            return this.data.get(this.getVisitiedItemIndex(i));
+            return this.data.get(this.getVisitedItemIndex(i));
         }
 
-        private int getVisitiedItemIndex(int i) {
+        private int getVisitedItemIndex(int i) {
             assert i >= 0 && i < this.itemCount;
 
             return this.visitedItemOffset() + i;
@@ -362,44 +368,48 @@ public class RecipeFinder<T, I extends RecipeFinder.Ingredient<T>> {
             this.data.clear(i, i + j);
         }
 
-        public int tryPickAll(int i, @Nullable BiConsumer<T, I> output) {
-            int j = 0;
-            int k = Math.min(i, this.getMinIngredientCount()) + 1;
+        public int tryPickAll(final int maxCrafts, @Nullable final BiConsumer<T, I> output) {
+            if (maxCrafts <= 0) {
+                return 0;
+            }
+            int lower = 0;
+            final int cappedMaxCrafts = maxCrafts == Integer.MAX_VALUE ? Integer.MAX_VALUE - 1 : maxCrafts;
+            final int minIngredientCount = this.getMinIngredientCount();
+            final int upperBound = Math.min(cappedMaxCrafts, minIngredientCount);
+            int upper = upperBound + 1;
 
             while (true) {
-                int l = (j + k) / 2;
-                if (this.tryPick(l, null)) {
-                    if (k - j <= 1) {
-                        if (l > 0) {
-                            this.tryPick(l, output);
+                final int mid = lower + (upper - lower) / 2;
+                if (this.tryPick(mid, null)) {
+                    if (upper - lower <= 1) {
+                        if (mid > 0) {
+                            this.tryPick(mid, output);
                         }
 
-                        return l;
+                        return mid;
                     }
 
-                    j = l;
+                    lower = mid;
                 } else {
-                    k = l;
+                    upper = mid;
                 }
             }
         }
 
         private int getMinIngredientCount() {
-            int i = Integer.MAX_VALUE;
+            int minAvailable = Integer.MAX_VALUE;
 
-            for (Ingredient<T> ingredient : this.ingredients) {
-                int j = 0;
+            for (final Ingredient<T> ingredient : this.ingredients) {
+                int maxForIngredient = 0;
 
-                for (T object : ingredient.elements()) {
-                    j = Math.max(j, amounts.getInt(object));
+                for (final T item : ingredient.elements()) {
+                    maxForIngredient = Math.max(maxForIngredient, amounts.getInt(item));
                 }
 
-                if (i > 0) {
-                    i = Math.min(i, j);
-                }
+                minAvailable = Math.min(minAvailable, maxForIngredient);
             }
 
-            return i;
+            return minAvailable;
         }
     }
 

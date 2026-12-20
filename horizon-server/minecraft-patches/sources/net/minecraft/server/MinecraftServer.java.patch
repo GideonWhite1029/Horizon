@@ -1,0 +1,66 @@
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1098,6 +_,7 @@
+         // Paper end - rewrite chunk system
+         // Paper start - Improved watchdog support - move final shutdown items here
+         Util.shutdownExecutors();
++        dev.gideonwhite1029.horizon.HorizonConfig.createWorldSections = false; // Horizon
+         this.onServerExit();
+         // Paper end - Improved watchdog support - move final shutdown items here
+     }
+@@ -1294,6 +_,8 @@
+             // Paper end
+             org.spigotmc.WatchdogThread.hasStarted = true; // Paper
+             // Paper start - Add onboarding message for initial server start
++            // Horizon start - disable Paper onboarding message
++            /*
+             if (io.papermc.paper.configuration.GlobalConfiguration.isFirstStart) {
+                 LOGGER.info("*************************************************************************************");
+                 LOGGER.info("This is the first time you're starting this server.");
+@@ -1302,6 +_,8 @@
+                 LOGGER.info("*************************************************************************************");
+             }
+             // Paper end - Add onboarding message for initial server start
++             */
++            // Horizon end - disable Paper onboarding message
+             // Paper start - Improve outdated version checking
+             if (false && System.getProperty("paper.disableStartupVersionCheck") == null && io.papermc.paper.configuration.GlobalConfiguration.get().updateChecker.enabled) { // Purpur - disable paper startup check
+                 CompletableFuture.runAsync(com.destroystokyo.paper.PaperVersionFetcher::getUpdateStatusStartupMessage, io.papermc.paper.util.MCUtil.ASYNC_EXECUTOR);
+@@ -1310,9 +_,9 @@
+ 
+             // Purpur start - config for startup commands
+             if (!Boolean.getBoolean("Purpur.IReallyDontWantStartupCommands") && !org.purpurmc.purpur.PurpurConfig.startupCommands.isEmpty()) {
+-                LOGGER.info("Purpur: Running startup commands specified in purpur.yml.");
++                LOGGER.info("Horizon: Running startup commands specified in purpur.yml."); // Horizon - Rebrand
+                 for (final String startupCommand : org.purpurmc.purpur.PurpurConfig.startupCommands) {
+-                    LOGGER.info("Purpur: Running the following command: \"{}\"", startupCommand);
++                    LOGGER.info("Horizon: Running the following command: \"{}\"", startupCommand); // Horizon - Rebrand
+                     ((net.minecraft.server.dedicated.DedicatedServer) this).handleConsoleInput(startupCommand);
+                 }
+             }
+@@ -1866,6 +_,8 @@
+ 
+         profiler.popPush("server gui refresh");
+ 
++        dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handleTick(tickCount); // Horizon - protocol
++
+         for (Runnable tickable : this.tickables) {
+             tickable.run();
+         }
+@@ -2759,6 +_,7 @@
+     // CraftBukkit end
+ 
+     private ProfilerFiller createProfiler() {
++        if (dev.gideonwhite1029.horizon.HorizonConfig.disableMethodProfiler) return net.minecraft.util.profiling.InactiveProfiler.INSTANCE; // Horizon - Pufferfish: config to disable method profiler
+         if (this.willStartRecordingMetrics) {
+             this.metricsRecorder = ActiveMetricsRecorder.createStarted(
+                 new ServerMetricsSamplersProvider(Util.timeSource(), this.isDedicatedServer()),
+@@ -2896,7 +_,7 @@
+     }
+ 
+     public final java.util.concurrent.ExecutorService chatExecutor = java.util.concurrent.Executors.newCachedThreadPool(
+-        new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper
++            new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setThreadFactory(dev.gideonwhite1029.horizon.HorizonConfig.useVirtualThreadForChatExecutor ? Thread.ofVirtual().factory() : java.util.concurrent.Executors.defaultThreadFactory()).setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper // Horizon - Virtual thread for ChatExecutor
+     public final ChatDecorator improvedChatDecorator = new io.papermc.paper.adventure.ImprovedChatDecorator(this); // Paper - adventure
+ 
+     public ChatDecorator getChatDecorator() {

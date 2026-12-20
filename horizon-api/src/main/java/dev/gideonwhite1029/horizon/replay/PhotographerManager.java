@@ -71,5 +71,6 @@ public interface PhotographerManager {
      *
      * @return a collection of all Photographer instances
      */
+    @NotNull
     public Collection<Photographer> getPhotographers();
 }

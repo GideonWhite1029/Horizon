@@ -1,0 +1,83 @@
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -2,6 +_,7 @@
+ 
+ import com.mojang.authlib.GameProfile;
+ import com.mojang.logging.LogUtils;
++import dev.gideonwhite1029.horizon.compat.axiom.AxiomChunkRefresh; // Horizon - preserve per-player chunk filtering for Axiom
+ import io.netty.channel.ChannelFutureListener;
+ import java.util.Map;
+ import net.minecraft.CrashReport;
+@@ -25,6 +_,7 @@
+ import net.minecraft.network.protocol.common.custom.ModListPayload;
+ import net.minecraft.network.protocol.common.custom.PropertyMap;
+ import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket;
++import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket; // Horizon - preserve per-player chunk filtering for Axiom
+ import net.minecraft.resources.Identifier;
+ import net.minecraft.server.MinecraftServer;
+ import net.minecraft.server.level.ClientInformation;
+@@ -70,6 +_,7 @@
+     // Paper start - retain certain values
+     public final java.util.Set<String> pluginMessagerChannels;
+     // Paper end - retain certain values
++    public final GameProfile profile; // Horizon - protocol core
+ 
+     public ServerCommonPacketListenerImpl(final MinecraftServer server, final Connection connection, final CommonListenerCookie cookie) {
+         this.server = server;
+@@ -83,6 +_,7 @@
+         this.pluginMessagerChannels = cookie.channels();
+         this.keepAlive = cookie.keepAlive();
+         // Paper end
++        this.profile = cookie.gameProfile(); // Horizon - protocol core
+     }
+ 
+     // Paper start - configuration phase API
+@@ -180,6 +_,18 @@
+             default:
+         }
+ 
++        // Horizon start - protocol
++        if (packet.payload() instanceof dev.gideonwhite1029.horizon.protocol.core.HorizonCustomPayload horizonPayload) {
++            dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handlePayload(dev.gideonwhite1029.horizon.protocol.core.ProtocolUtils.createSelector(this), horizonPayload);
++            return;
++        }
++        if (packet.payload() instanceof net.minecraft.network.protocol.common.custom.DiscardedPayload(net.minecraft.resources.Identifier id, byte[] data)) {
++            if (dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handleBytebuf(dev.gideonwhite1029.horizon.protocol.core.ProtocolUtils.createSelector(this), id, io.netty.buffer.Unpooled.wrappedBuffer(data))) {
++                return;
++            }
++        }
++        // Horizon end - protocol
++
+         // Paper start
+         if (!(packet.payload() instanceof final net.minecraft.network.protocol.common.custom.DiscardedPayload discardedPayload)) {
+             return;
+@@ -246,6 +_,7 @@
+         final String channel = new String(data, from, length, java.nio.charset.StandardCharsets.US_ASCII);
+         if (register) {
+             bridge.addChannel(channel);
++            dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.handleMinecraftRegister(channel, dev.gideonwhite1029.horizon.protocol.core.ProtocolUtils.createSelector(this)); // Horizon - protocol
+         } else {
+             bridge.removeChannel(channel);
+         }
+@@ -380,7 +_,20 @@
+         boolean flush = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
+ 
+         try {
+-            this.connection.send(packet, listener, flush);
++            // Horizon start - apply per-player filtering to Axiom chunk refreshes
++            Packet<?> outgoing = packet;
++            if (packet instanceof ClientboundLevelChunkWithLightPacket chunkPacket
++                && this instanceof ServerGamePacketListenerImpl gameListener && this.server.isSameThread()) {
++                final AxiomChunkRefresh refresh = this.cserver.getScheduler().getAxiomChunkRefresh();
++                if (refresh != null) {
++                    outgoing = refresh.prepare(gameListener.getPlayer(), chunkPacket);
++                    if (outgoing == null) {
++                        return;
++                    }
++                }
++            }
++            this.connection.send(outgoing, listener, flush);
++            // Horizon end - apply per-player filtering to Axiom chunk refreshes
+         } catch (Throwable t) {
+             CrashReport report = CrashReport.forThrowable(t, "Sending packet");
+             CrashReportCategory category = report.addCategory("Packet being sent");

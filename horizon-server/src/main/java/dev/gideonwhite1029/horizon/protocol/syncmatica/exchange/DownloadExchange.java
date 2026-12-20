@@ -1,5 +1,6 @@
 package dev.gideonwhite1029.horizon.protocol.syncmatica.exchange;
 
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import dev.gideonwhite1029.horizon.protocol.syncmatica.*;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -17,6 +18,8 @@ import java.util.UUID;
 
 public class DownloadExchange extends AbstractExchange {
 
+    private static final int MAX_CHUNK_SIZE = 1_048_576;
+
     private final ServerPlacement toDownload;
     private final OutputStream outputStream;
     private final MessageDigest md5;
@@ -26,9 +29,9 @@ public class DownloadExchange extends AbstractExchange {
     public DownloadExchange(final ServerPlacement syncmatic, final File downloadFile, final ExchangeTarget partner) throws IOException, NoSuchAlgorithmException {
         super(partner);
         this.downloadFile = downloadFile;
-        final OutputStream os = new FileOutputStream(downloadFile);
         toDownload = syncmatic;
         md5 = MessageDigest.getInstance("MD5");
+        final OutputStream os = new FileOutputStream(downloadFile);
         outputStream = new DigestOutputStream(os, md5);
     }
 
@@ -47,7 +50,13 @@ public class DownloadExchange extends AbstractExchange {
         packetBuf.readUUID();
         if (id.equals(PacketType.SEND_LITEMATIC.identifier)) {
             final int size = packetBuf.readInt();
-            if (size < 0) {
+            if (size < 0 || size > MAX_CHUNK_SIZE || size > packetBuf.readableBytes()) {
+                HorizonLogger.LOGGER.warning("Rejected invalid litematic chunk size " + size
+                    + " (readable=" + packetBuf.readableBytes() + ") from " + getPartner());
+                close(true);
+                return;
+            }
+            if (bytesSent > Long.MAX_VALUE - size) {
                 close(true);
                 return;
             }
@@ -63,22 +72,22 @@ public class DownloadExchange extends AbstractExchange {
             }
             try {
                 packetBuf.readBytes(outputStream, size);
-            } catch (final IOException e) {
+            } catch (final IOException | RuntimeException e) {
+                HorizonLogger.LOGGER.warning("Failed to read litematic chunk from " + getPartner(), e);
                 close(true);
-                e.printStackTrace();
                 return;
             }
-            final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-            FriendlyByteBuf.writeUUID(toDownload.getId());
-            getPartner().sendPacket(PacketType.RECEIVED_LITEMATIC.identifier, FriendlyByteBuf);
+            final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            buf.writeUUID(toDownload.getId());
+            getPartner().sendPacket(PacketType.RECEIVED_LITEMATIC.identifier, buf);
             return;
         }
         if (id.equals(PacketType.FINISHED_LITEMATIC.identifier)) {
             try {
                 outputStream.flush();
             } catch (final IOException e) {
+                HorizonLogger.LOGGER.warning("Failed to flush downloaded litematic for " + toDownload.getId(), e);
                 close(false);
-                e.printStackTrace();
                 return;
             }
             final UUID downloadHash = UUID.nameUUIDFromBytes(md5.digest());
@@ -96,30 +105,29 @@ public class DownloadExchange extends AbstractExchange {
 
     @Override
     public void init() {
-        final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-        FriendlyByteBuf.writeUUID(toDownload.getId());
-        getPartner().sendPacket(PacketType.REQUEST_LITEMATIC.identifier, FriendlyByteBuf);
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeUUID(toDownload.getId());
+        getPartner().sendPacket(PacketType.REQUEST_LITEMATIC.identifier, buf);
     }
 
     @Override
     protected void onClose() {
-        getManager();
         CommunicationManager.setDownloadState(toDownload, false);
         try {
             outputStream.close();
         } catch (final IOException e) {
-            e.printStackTrace();
+            HorizonLogger.LOGGER.warning("Failed to close downloaded litematic stream for " + toDownload.getId(), e);
         }
-        if (!isSuccessful() && downloadFile.exists()) {
-            downloadFile.delete();
+        if (!isSuccessful() && downloadFile.exists() && !downloadFile.delete()) {
+            HorizonLogger.LOGGER.warning("Failed to delete incomplete litematic file " + downloadFile);
         }
     }
 
     @Override
     protected void sendCancelPacket() {
-        final FriendlyByteBuf FriendlyByteBuf = new FriendlyByteBuf(Unpooled.buffer());
-        FriendlyByteBuf.writeUUID(toDownload.getId());
-        getPartner().sendPacket(PacketType.CANCEL_LITEMATIC.identifier, FriendlyByteBuf);
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeUUID(toDownload.getId());
+        getPartner().sendPacket(PacketType.CANCEL_LITEMATIC.identifier, buf);
     }
 
     public ServerPlacement getPlacement() {

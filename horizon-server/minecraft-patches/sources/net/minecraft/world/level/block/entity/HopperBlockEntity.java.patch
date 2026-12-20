@@ -1,0 +1,52 @@
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -273,6 +_,9 @@
+         ItemStack movedItem = origItemStack;
+         final int originalItemCount = origItemStack.getCount();
+         final int movedItemCount = Math.min(level.paperConfig().hopper.amount, originalItemCount);
++        if (dev.gideonwhite1029.horizon.HorizonConfig.vanillaHopper) { // Horizon - vanilla hopper
++            return hopperPullVanilla(level, hopper, container, origItemStack, i, originalItemCount, movedItemCount);
++        }
+         movedItem.setCount(movedItemCount);
+ 
+         if (!skipPullModeEventFire) {
+@@ -342,6 +_,39 @@
+     }
+ 
+     @Nullable
++    // Horizon start - vanilla hopper (Leaves #885)
++    private static boolean hopperPullVanilla(final Level level, final Hopper hopper, final Container source, final ItemStack original,
++                                             final int slot, final int originalCount, final int moveCount) {
++        original.setCount(moveCount);
++        ItemStack moved = skipPullModeEventFire ? original : callPullMoveEvent(hopper, source, original);
++        original.setCount(originalCount);
++        if (moved == null) {
++            return true;
++        }
++
++        final boolean removeFromSource = moved == original;
++        if (removeFromSource) {
++            moved = source.removeItem(slot, moveCount);
++            if (moved == original) {
++                moved = moved.copy(true);
++            }
++        }
++
++        final int offeredCount = moved.getCount();
++        final int remainingCount = addItem(source, hopper, moved, null).getCount();
++        original.setCount(removeFromSource ? originalCount - offeredCount + remainingCount : originalCount);
++        source.setItem(slot, original);
++        if (remainingCount != offeredCount) {
++            source.setChanged();
++            return true;
++        }
++        if (level.paperConfig().hopper.cooldownWhenFull) {
++            applyCooldown(hopper);
++        }
++        return false;
++    }
++    // Horizon end - vanilla hopper
++
+     private static ItemStack callPullMoveEvent(final Hopper hopper, final Container container, final ItemStack itemstack) {
+         final org.bukkit.inventory.Inventory sourceInventory = getInventory(container);
+         final org.bukkit.inventory.Inventory destination = getInventory(hopper);

@@ -7,6 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay;
@@ -36,14 +37,18 @@ public class ShapedDisplay extends CraftingDisplay {
     private final int width;
     private final int height;
 
-    public ShapedDisplay(@NotNull RecipeHolder<ShapedRecipe> recipeHolder) {
+    public ShapedDisplay(@NotNull RecipeHolder<? extends CraftingRecipe> recipeHolder) {
+        this(requireShaped(recipeHolder), recipeHolder.id().identifier());
+    }
+
+    private ShapedDisplay(@NotNull ShapedRecipe recipe, @NotNull Identifier id) {
         super(
-            ofIngredient(recipeHolder.value()),
-            List.of(EntryIngredient.of(recipeHolder.value().assemble(CraftingInput.EMPTY))),
-            recipeHolder.id().identifier()
+            ofIngredient(recipe),
+            List.of(EntryIngredient.of(recipe.assemble(CraftingInput.EMPTY))),
+            id
         );
-        this.width = recipeHolder.value().getWidth();
-        this.height = recipeHolder.value().getHeight();
+        this.width = recipe.getWidth();
+        this.height = recipe.getHeight();
     }
 
     public ShapedDisplay(@NotNull ShapedCraftingRecipeDisplay recipeDisplay, Identifier id) {
@@ -56,17 +61,24 @@ public class ShapedDisplay extends CraftingDisplay {
         this.height = recipeDisplay.height();
     }
 
+    private static ShapedRecipe requireShaped(final RecipeHolder<? extends CraftingRecipe> recipeHolder) {
+        if (recipeHolder.value() instanceof ShapedRecipe shapedRecipe) {
+            return shapedRecipe;
+        }
+        throw new IllegalArgumentException("Expected shaped recipe for " + recipeHolder.id());
+    }
+
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-    private static CraftingDisplay of(List<EntryIngredient> inputs, List<EntryIngredient> outputs, Optional<Identifier> location, int width, int height) {
+    private static CraftingDisplay of(final List<EntryIngredient> inputs, final List<EntryIngredient> outputs, final Optional<Identifier> location, final int width, final int height) {
         throw new UnsupportedOperationException();
     }
 
-    private static List<EntryIngredient> ofIngredient(ShapedRecipe recipe) {
+    private static List<EntryIngredient> ofIngredient(final ShapedRecipe recipe) {
         return recipe.getIngredients().stream().map(ingredient -> {
             if (ingredient.isEmpty()) {
                 return EntryIngredient.empty();
             }
-            ItemStack[] itemStacks = ingredient.get().items()
+            final ItemStack[] itemStacks = ingredient.get().items()
                 .map(itemHolder -> new ItemStack(itemHolder, 1))
                 .toArray(ItemStack[]::new);
             return EntryIngredient.of(itemStacks);
@@ -88,6 +100,7 @@ public class ShapedDisplay extends CraftingDisplay {
         return SERIALIZER_ID;
     }
 
+    @Override
     public StreamCodec<RegistryFriendlyByteBuf, CraftingDisplay> streamCodec() {
         return CODEC;
     }

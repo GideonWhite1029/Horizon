@@ -1,0 +1,20 @@
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -879,7 +_,8 @@
+     }
+ 
+     private boolean skipPlayer(final ServerPlayer player) {
+-        return player.isSpectator() && !this.level.getGameRules().get(GameRules.SPECTATORS_GENERATE_CHUNKS);
++        return player.isSpectator() && !this.level.getGameRules().get(GameRules.SPECTATORS_GENERATE_CHUNKS)
++                || (dev.gideonwhite1029.horizon.HorizonConfig.elytraAeronauticsNoChunk && player.elytraAeronauticsNoChunk); // Horizon - Elytra aeronautics
+     }
+ 
+     private void updatePlayerStatus(final ServerPlayer player, final boolean added) {
+@@ -913,6 +_,7 @@
+     }
+ 
+     public void move(final ServerPlayer player) {
++        if (player.elytraAeronauticsNoChunk) return; // Horizon - no chunk
+         // Paper - optimise entity tracker
+ 
+         SectionPos oldSection = player.getLastSectionPos();

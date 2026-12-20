@@ -1,0 +1,26 @@
+--- a/net/minecraft/network/protocol/common/custom/CustomPacketPayload.java
++++ b/net/minecraft/network/protocol/common/custom/CustomPacketPayload.java
+@@ -40,13 +_,22 @@
+ 
+             @Override
+             public void encode(final B output, final CustomPacketPayload value) {
++                // Horizon start - protocol core
++                if (value instanceof dev.gideonwhite1029.horizon.protocol.core.HorizonCustomPayload payload) {
++                    dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.encode(output, payload);
++                    return;
++                }
++                // Horizon end - protocol core
+                 this.writeCap(output, value.type(), value);
+             }
+ 
+             @Override
+             public CustomPacketPayload decode(final B input) {
+                 Identifier identifier = input.readIdentifier();
+-                return (CustomPacketPayload)this.findCodec(identifier).decode(input);
++                // Horizon start - protocol core
++                var payload = dev.gideonwhite1029.horizon.protocol.core.HorizonProtocolManager.decode(identifier, input);
++                return java.util.Objects.requireNonNullElseGet(payload, () -> this.findCodec(identifier).decode(input));
++                // Horizon end - protocol core
+             }
+         };
+     }

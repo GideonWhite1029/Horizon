@@ -1,0 +1,10 @@
+--- a/src/main/resources/data/minecraft/datapacks/paper/pack.mcmeta
++++ b/src/main/resources/data/minecraft/datapacks/paper/pack.mcmeta
+@@ -1,6 +_,6 @@
+ {
+   "pack": {
+-    "description": "Built-in Paper Datapack",
++    "description": "Built-in Horizon Datapack",
+     "max_format": 129,
+     "min_format": 129
+   }

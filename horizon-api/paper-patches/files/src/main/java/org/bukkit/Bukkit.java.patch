@@ -1,0 +1,23 @@
+--- a/src/main/java/org/bukkit/Bukkit.java
++++ b/src/main/java/org/bukkit/Bukkit.java
+@@ -3219,4 +_,20 @@
+         server.clearBlockHighlights();
+     }
+     // Purpur end - Debug Marker API
++
++    // Horizon start - Photographer API
++    /**
++     * Gets the PhotographerManager instance.
++     * <p>
++     * This method returns the PhotographerManager instance from the server.
++     * The PhotographerManager is responsible for managing photography-related functionalities
++     * within the Horizon replay system.
++     * </p>
++     *
++     * @return the PhotographerManager instance
++     */
++    public static @NotNull dev.gideonwhite1029.horizon.replay.PhotographerManager getPhotographerManager() {
++        return server.getPhotographerManager();
++    }
++    // Horizon end - Photographer API
+ }

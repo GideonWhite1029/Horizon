@@ -1,0 +1,36 @@
+--- a/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
++++ b/src/main/java/org/bukkit/plugin/java/PluginClassLoader.java
+@@ -51,6 +_,8 @@
+     private io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup classLoaderGroup; // Paper
+     public io.papermc.paper.plugin.provider.entrypoint.DependencyContext dependencyContext; // Paper
+ 
++    private volatile boolean closed = false; // Horizon - Pufferfish: ignore lookups if closed
++
+     static {
+         ClassLoader.registerAsParallelCapable();
+     }
+@@ -215,7 +_,7 @@
+         }
+         Class<?> result = classes.get(name);
+ 
+-        if (result == null) {
++        if (result == null && !this.closed) { // Horizon - Pufferfish: ignore lookups if closed
+             String path = name.replace('.', '/').concat(".class");
+             // Add details to zip file errors - help debug classloading
+             JarEntry entry;
+@@ -271,6 +_,7 @@
+             this.setClass(name, result); // Paper
+         }
+ 
++        if (result == null) throw new ClassNotFoundException(name); // Horizon - Pufferfish: ignore lookups if closed
+         return result;
+     }
+ 
+@@ -285,6 +_,7 @@
+             // Paper end
+             super.close();
+         } finally {
++            this.closed = true; // Horizon - Pufferfish: ignore lookups if closed
+             jar.close();
+         }
+     }

@@ -1,9 +1,12 @@
 package dev.gideonwhite1029.horizon.protocol.syncmatica;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import net.minecraft.core.BlockPos;
+import org.jetbrains.annotations.Nullable;
 
 public class ServerPosition {
 
@@ -15,19 +18,30 @@ public class ServerPosition {
         dimensionId = dim;
     }
 
+    @Nullable
     public static ServerPosition fromJson(final JsonObject obj) {
-        if (obj.has("position") && obj.has("dimension")) {
-            final int x;
-            final int y;
-            final int z;
-            final JsonArray arr = obj.get("position").getAsJsonArray();
-            x = arr.get(0).getAsInt();
-            y = arr.get(1).getAsInt();
-            z = arr.get(2).getAsInt();
-            final BlockPos pos = new BlockPos(x, y, z);
-            return new ServerPosition(pos, obj.get("dimension").getAsString());
+        if (obj == null || !obj.has("position") || !obj.has("dimension")) {
+            return null;
         }
-        return null;
+        final JsonElement positionElement = obj.get("position");
+        if (!positionElement.isJsonArray()) {
+            return null;
+        }
+        final JsonArray arr = positionElement.getAsJsonArray();
+        if (arr.size() != 3) {
+            return null;
+        }
+        try {
+            final BlockPos pos = new BlockPos(
+                arr.get(0).getAsInt(),
+                arr.get(1).getAsInt(),
+                arr.get(2).getAsInt()
+            );
+            return new ServerPosition(pos, obj.get("dimension").getAsString());
+        } catch (final RuntimeException e) {
+            HorizonLogger.LOGGER.warning("Invalid syncmatica position in JSON", e);
+            return null;
+        }
     }
 
     public BlockPos getBlockPosition() {

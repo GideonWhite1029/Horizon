@@ -1,0 +1,11 @@
+--- a/src/main/java/com/destroystokyo/paper/profile/PaperServicesDiscoveryService.java
++++ b/src/main/java/com/destroystokyo/paper/profile/PaperServicesDiscoveryService.java
+@@ -43,7 +_,7 @@
+ 
+     @Override
+     public SessionService createMinecraftSessionService() {
+-        return new PaperMinecraftSessionService(getServicesKeySet(), getProxy(), this);
++        return new dev.gideonwhite1029.horizon.yggdrasil.HorizonMinecraftSessionService(getServicesKeySet(), getProxy(), this); // Horizon - extra Yggdrasil services
+     }
+ 
+     @Override

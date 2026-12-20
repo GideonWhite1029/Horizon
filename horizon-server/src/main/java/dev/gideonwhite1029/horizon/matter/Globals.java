@@ -6,14 +6,26 @@ import net.minecraft.server.level.ServerLevel;
 
 import java.math.BigInteger;
 import java.security.SecureRandom;
+import java.util.Objects;
 import java.util.Optional;
 
+/**
+ * Shared secure-seed state and helpers.
+ */
 public class Globals {
     public static final int WORLD_SEED_LONGS = 16;
     public static final int WORLD_SEED_BITS = WORLD_SEED_LONGS * 64;
 
-    public static final long[] worldSeed = new long[WORLD_SEED_LONGS];
-    public static final ThreadLocal<Integer> dimension = ThreadLocal.withInitial(() -> 0);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    /**
+     * Current world seed snapshot. Published atomically by {@link #setupGlobals(ServerLevel)};
+     * exposed as a public field for compatibility with existing secure-seed patches.
+     * Callers must not mutate the returned array.
+     */
+    public static volatile long[] worldSeed = new long[WORLD_SEED_LONGS];
+
+    private static final ThreadLocal<Integer> DIMENSION = ThreadLocal.withInitial(() -> 0);
 
     public enum Salt {
         UNDEFINED,
@@ -33,35 +45,62 @@ public class Globals {
         STRONGHOLDS,
         POPULATION,
         DECORATION,
-        SLIME_CHUNK
+        SLIME_CHUNK,
+        CARVER,
+        MOB_SPAWN,
+        CAPPED_PROCESSOR,
+        DESERT_PYRAMID_FEATURE,
+        NETHER_FOSSIL_PIECE,
+        END_SPIKES,
+        POOL_ALIAS,
+        TRIAL_SPAWNER_LOOT,
+        POTENT_SULFUR_GEYSER
     }
 
     public static void setupGlobals(ServerLevel world) {
-        if (!HorizonConfig.secureSeed) return;
+        if (!HorizonConfig.secureSeed) {
+            return;
+        }
 
         long[] seed = world.getServer().getWorldGenSettings().options().featureSeed();
-        System.arraycopy(seed, 0, worldSeed, 0, WORLD_SEED_LONGS);
+        if (seed == null || seed.length < WORLD_SEED_LONGS) {
+            seed = createRandomWorldSeed();
+        }
+        long[] snapshot = new long[WORLD_SEED_LONGS];
+        System.arraycopy(seed, 0, snapshot, 0, WORLD_SEED_LONGS);
+        worldSeed = snapshot;
+
         int worldIndex = Iterables.indexOf(world.getServer().levelKeys(), it -> it == world.dimension());
-        if (worldIndex == -1)
-            worldIndex = world.getServer().levelKeys().size(); // if we are in world construction it may not have been added to the map yet
-        dimension.set(worldIndex);
+        if (worldIndex == -1) {
+            // If we are in world construction it may not have been added to the map yet.
+            worldIndex = world.getServer().levelKeys().size();
+        }
+        DIMENSION.set(worldIndex);
+    }
+
+    static int getDimension() {
+        return DIMENSION.get();
     }
 
     public static long[] createRandomWorldSeed() {
         long[] seed = new long[WORLD_SEED_LONGS];
-        SecureRandom rand = new SecureRandom();
         for (int i = 0; i < WORLD_SEED_LONGS; i++) {
-            seed[i] = rand.nextLong();
+            seed[i] = SECURE_RANDOM.nextLong();
         }
         return seed;
     }
 
     // 1024-bit string -> 16 * 64 long[]
     public static Optional<long[]> parseSeed(String seedStr) {
-        if (seedStr.isEmpty()) return Optional.empty();
+        if (seedStr == null || seedStr.isEmpty()) {
+            return Optional.empty();
+        }
 
         if (seedStr.length() != WORLD_SEED_BITS) {
             throw new IllegalArgumentException("Secure seed length must be " + WORLD_SEED_BITS + "-bit but found " + seedStr.length() + "-bit.");
+        }
+        if (!isBinaryString(seedStr)) {
+            throw new IllegalArgumentException("Secure seed must contain only binary digits (0 or 1).");
         }
 
         long[] seed = new long[WORLD_SEED_LONGS];
@@ -80,16 +119,28 @@ public class Globals {
 
     // 16 * 64 long[] -> 1024-bit string
     public static String seedToString(long[] seed) {
-        StringBuilder sb = new StringBuilder();
+        Objects.requireNonNull(seed, "seed");
+        StringBuilder sb = new StringBuilder(seed.length * 64);
 
         for (long longV : seed) {
-            // Convert to 64-bit binary string per long
-            // Use format to keep 64-bit length, and use 0 to complete space
-            String binaryStr = String.format("%64s", Long.toBinaryString(longV)).replace(' ', '0');
-
+            // Convert to 64-bit binary string per long, left-padding with zeros.
+            String binaryStr = Long.toBinaryString(longV);
+            if (binaryStr.length() < 64) {
+                sb.append("0".repeat(64 - binaryStr.length()));
+            }
             sb.append(binaryStr);
         }
 
         return sb.toString();
+    }
+
+    private static boolean isBinaryString(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c != '0' && c != '1') {
+                return false;
+            }
+        }
+        return true;
     }
 }

@@ -1,7 +1,9 @@
 package dev.gideonwhite1029.horizon.protocol.syncmatica;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -44,45 +46,55 @@ public class ServerPlacement {
 
     @Nullable
     public static ServerPlacement fromJson(final @NotNull JsonObject obj) {
-        if (obj.has("id")
-            && obj.has("file_name")
-            && obj.has("hash")
-            && obj.has("origin")
-            && obj.has("rotation")
-            && obj.has("mirror")) {
+        if (!obj.has("id")
+            || !obj.has("file_name")
+            || !obj.has("hash")
+            || !obj.has("origin")
+            || !obj.has("rotation")
+            || !obj.has("mirror")) {
+            return null;
+        }
+
+        try {
             final UUID id = UUID.fromString(obj.get("id").getAsString());
             final String name = obj.get("file_name").getAsString();
             final UUID hashValue = UUID.fromString(obj.get("hash").getAsString());
 
             PlayerIdentifier owner = PlayerIdentifier.MISSING_PLAYER;
-            if (obj.has("owner")) {
+            if (obj.has("owner") && obj.get("owner").isJsonObject()) {
                 owner = SyncmaticaProtocol.getPlayerIdentifierProvider().fromJson(obj.get("owner").getAsJsonObject());
             }
 
-            final ServerPlacement newPlacement = new ServerPlacement(id, name, hashValue, owner);
-            final ServerPosition pos = ServerPosition.fromJson(obj.get("origin").getAsJsonObject());
+            final JsonElement originElement = obj.get("origin");
+            if (!originElement.isJsonObject()) {
+                return null;
+            }
+            final ServerPosition pos = ServerPosition.fromJson(originElement.getAsJsonObject());
             if (pos == null) {
                 return null;
             }
+
+            final ServerPlacement newPlacement = new ServerPlacement(id, name, hashValue, owner);
             newPlacement.origin = pos;
             newPlacement.rotation = Rotation.valueOf(obj.get("rotation").getAsString());
             newPlacement.mirror = Mirror.valueOf(obj.get("mirror").getAsString());
 
-            if (obj.has("lastModifiedBy")) {
+            if (obj.has("lastModifiedBy") && obj.get("lastModifiedBy").isJsonObject()) {
                 newPlacement.lastModifiedBy = SyncmaticaProtocol.getPlayerIdentifierProvider()
                     .fromJson(obj.get("lastModifiedBy").getAsJsonObject());
             } else {
                 newPlacement.lastModifiedBy = owner;
             }
 
-            if (obj.has("subregionData")) {
+            if (obj.has("subregionData") && obj.get("subregionData").isJsonArray()) {
                 newPlacement.subRegionData = SubRegionData.fromJson(obj.get("subregionData"));
             }
 
             return newPlacement;
+        } catch (final RuntimeException e) {
+            HorizonLogger.LOGGER.warning("Skipping malformed syncmatica placement JSON", e);
+            return null;
         }
-
-        return null;
     }
 
     public UUID getId() {

@@ -1,17 +1,21 @@
 package dev.gideonwhite1029.horizon.protocol.syncmatica;
 
+import dev.gideonwhite1029.horizon.HorizonLogger;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.HashMap;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class FileStorage {
 
-    private final HashMap<ServerPlacement, Long> buffer = new HashMap<>();
+    private final Map<ServerPlacement, Long> buffer = new ConcurrentHashMap<>();
 
     public LocalLitematicState getLocalState(final ServerPlacement placement) {
         final File localFile = getSchematicPath(placement);
@@ -19,7 +23,8 @@ public class FileStorage {
             if (isDownloading(placement)) {
                 return LocalLitematicState.DOWNLOADING_LITEMATIC;
             }
-            if ((buffer.containsKey(placement) && buffer.get(placement) == localFile.lastModified()) || hashCompare(localFile, placement)) {
+            final Long cachedModified = buffer.get(placement);
+            if ((cachedModified != null && cachedModified == localFile.lastModified()) || hashCompare(localFile, placement)) {
                 return LocalLitematicState.LOCAL_LITEMATIC_PRESENT;
             }
             return LocalLitematicState.LOCAL_LITEMATIC_DESYNC;
@@ -34,33 +39,31 @@ public class FileStorage {
     public File getLocalLitematic(final ServerPlacement placement) {
         if (getLocalState(placement).isLocalFileReady()) {
             return getSchematicPath(placement);
-        } else {
-            return null;
         }
+        return null;
     }
 
     public File createLocalLitematic(final ServerPlacement placement) {
         if (getLocalState(placement).isLocalFileReady()) {
-            throw new IllegalArgumentException("");
+            throw new IllegalArgumentException("Local litematic is already available for placement " + placement.getId());
         }
         final File file = getSchematicPath(placement);
-        if (file.exists()) {
-            file.delete();
-        }
         try {
-            file.createNewFile();
+            Files.deleteIfExists(file.toPath());
+            Files.createFile(file.toPath());
         } catch (final IOException e) {
-            e.printStackTrace();
+            HorizonLogger.LOGGER.severe("Failed to create local litematic file " + file, e);
+            throw new UncheckedIOException("Failed to create local litematic file " + file, e);
         }
         return file;
     }
 
     private boolean hashCompare(final File localFile, final ServerPlacement placement) {
         UUID hash = null;
-        try {
-            hash = SyncmaticaProtocol.createChecksum(new FileInputStream(localFile));
+        try (final FileInputStream input = new FileInputStream(localFile)) {
+            hash = SyncmaticaProtocol.createChecksum(input);
         } catch (final Exception e) {
-            e.printStackTrace();
+            HorizonLogger.LOGGER.warning("Failed to hash local litematic " + localFile, e);
         }
 
         if (hash == null) {

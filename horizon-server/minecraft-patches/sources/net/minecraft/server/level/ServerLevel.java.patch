@@ -1,0 +1,20 @@
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -778,7 +_,7 @@
+         int id = 0;
+ 
+         while (id == 0 || this.chunkSource.hasEntityWithId(id)) {
+-            id = ENTITY_COUNTER.incrementAndGet();
++            id = ENTITY_COUNTER.updateAndGet(previous -> previous == Integer.MAX_VALUE || previous < 0 ? 1 : previous + 1); // Horizon - keep entity IDs positive on wraparound
+         }
+ 
+         return id;
+@@ -1070,7 +_,7 @@
+         int minZ = chunkPos.getMinBlockZ();
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("thunder");
+-        if (!this.paperConfig().environment.disableThunder && raining && this.isThundering() && this.paperConfig().environment.thunderChance > 0 && this.random.nextInt(this.paperConfig().environment.thunderChance) == 0) { // Spigot // Paper - Option to disable thunder
++        if (!this.paperConfig().environment.disableThunder && raining && this.isThundering() && this.paperConfig().environment.thunderChance > 0 && chunk.shouldDoLightning(this.random)) { // Spigot // Paper - Option to disable thunder // Horizon - Pufferfish: optimize random calls in chunk ticking
+             BlockPos pos = this.findLightningTargetAround(this.getBlockRandomPos(minX, 0, minZ, 15));
+             if (this.isRainingAt(pos)) {
+                 DifficultyInstance difficulty = this.getCurrentDifficultyAt(pos);

@@ -1,0 +1,11 @@
+--- a/src/main/java/org/purpurmc/purpur/PurpurWorldConfig.java
++++ b/src/main/java/org/purpurmc/purpur/PurpurWorldConfig.java
+@@ -49,7 +_,7 @@
+             if (section != null) {
+                 PurpurConfig.config.set("world-settings." + this.legacyWorldName, null);
+                 PurpurConfig.config.set("world-settings." + this.worldName, section);
+-                Bukkit.getLogger().info("NOTE: Migrated Purpur world config %s -> %s".formatted(this.legacyWorldName, this.worldName));
++                Bukkit.getLogger().info("NOTE: Migrated Horizon world config %s -> %s".formatted(this.legacyWorldName, this.worldName)); // Horizon - Rebrand
+             }
+         }
+         log("-------- World Settings For [" + worldName + "] --------");

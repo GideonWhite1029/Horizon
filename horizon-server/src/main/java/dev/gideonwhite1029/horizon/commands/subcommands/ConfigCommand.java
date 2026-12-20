@@ -9,7 +9,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 
 public class ConfigCommand implements HorizonSubcommand {
@@ -26,14 +26,15 @@ public class ConfigCommand implements HorizonSubcommand {
             sender.sendMessage(Component.join(JoinConfiguration.noSeparators(),
                     Component.text("Config ", NamedTextColor.GRAY),
                     Component.text(args[0], NamedTextColor.RED),
-                    Component.text(" is Not Found.", NamedTextColor.GRAY)
+                    Component.text(" is not found.", NamedTextColor.GRAY)
             ));
             return true;
         }
 
         if (args.length > 1) {
+            String realValue = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
             try {
-                verifiedConfig.set(args[1]);
+                verifiedConfig.set(realValue);
                 sender.sendMessage(Component.join(JoinConfiguration.noSeparators(),
                         Component.text("Config ", NamedTextColor.GRAY),
                         Component.text(args[0], NamedTextColor.AQUA),
@@ -41,11 +42,12 @@ public class ConfigCommand implements HorizonSubcommand {
                         Component.text(verifiedConfig.getString(), NamedTextColor.AQUA)
                 ));
             } catch (IllegalArgumentException exception) {
+                String errorMessage = exception.getMessage() != null ? exception.getMessage() : exception.toString();
                 sender.sendMessage(Component.join(JoinConfiguration.noSeparators(),
                         Component.text("Config ", NamedTextColor.GRAY),
                         Component.text(args[0], NamedTextColor.RED),
-                        Component.text(" modify error by ", NamedTextColor.GRAY),
-                        Component.text(exception.getMessage(), NamedTextColor.RED)
+                        Component.text(" modify error: ", NamedTextColor.GRAY),
+                        Component.text(errorMessage, NamedTextColor.RED)
                 ));
             }
         } else {
@@ -62,25 +64,20 @@ public class ConfigCommand implements HorizonSubcommand {
 
     @Override
     public List<String> tabComplete(CommandSender sender, String subCommand, String[] args) {
-        switch (args.length) {
-            case 1 -> {
-                List<String> list = new ArrayList<>(GlobalConfigManager.getVerifiedConfigPaths());
-                return CommandUtil.getListMatchingLast(sender, args, list);
-            }
-
+        return switch (args.length) {
+            case 1 -> CommandUtil.getListMatchingLast(sender, args,
+                    new ArrayList<>(GlobalConfigManager.getVerifiedConfigPaths()));
             case 2 -> {
                 GlobalConfigManager.VerifiedConfig verifiedConfig = GlobalConfigManager.getVerifiedConfig(args[0]);
-                if (verifiedConfig != null) {
-                    if (verifiedConfig.config().lock()) {
-                        return Collections.singletonList("<LOCKED CONFIG>");
-                    }
-                    return CommandUtil.getListMatchingLast(sender, args, verifiedConfig.verify().valueSuggest());
-                } else {
-                    return Collections.singletonList("<ERROR CONFIG>");
+                if (verifiedConfig == null) {
+                    yield List.of("<ERROR CONFIG>");
                 }
+                if (verifiedConfig.config().lock()) {
+                    yield List.of("<LOCKED CONFIG>");
+                }
+                yield CommandUtil.getListMatchingLast(sender, args, verifiedConfig.verify().valueSuggest());
             }
-        }
-
-        return Collections.emptyList();
+            default -> List.of();
+        };
     }
 }

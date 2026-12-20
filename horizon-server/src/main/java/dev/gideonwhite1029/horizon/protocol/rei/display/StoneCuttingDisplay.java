@@ -34,7 +34,7 @@ public class StoneCuttingDisplay extends Display {
         super(inputs, outputs, id);
     }
 
-    public StoneCuttingDisplay(RecipeHolder<StonecutterRecipe> recipeHolder) {
+    public StoneCuttingDisplay(@NotNull RecipeHolder<StonecutterRecipe> recipeHolder) {
         this(
             List.of(EntryIngredient.ofIngredient(recipeHolder.value().input())),
             List.of(EntryIngredient.of(recipeHolder.value().assemble(new SingleRecipeInput(ItemStack.EMPTY)))),

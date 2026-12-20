@@ -1,0 +1,42 @@
+--- a/net/minecraft/server/gui/MinecraftServerGui.java
++++ b/net/minecraft/server/gui/MinecraftServerGui.java
+@@ -52,8 +_,7 @@
+             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+         } catch (Exception var3) {
+         }
+-
+-        final JFrame frame = new JFrame("Purpur Minecraft server"); // Purpur - Improve GUI
++        final JFrame frame = new JFrame("Horizon Minecraft server"); // Horizon - brand the server window
+         final MinecraftServerGui gui = new MinecraftServerGui(server);
+         frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+         frame.add(gui);
+@@ -61,9 +_,9 @@
+         frame.setLocationRelativeTo(null);
+         frame.setVisible(true);
+         // Paper start - Improve ServerGUI
+-        frame.setName("Purpur Minecraft server"); // Purpur - Improve GUI
++        frame.setName("Horizon Minecraft server"); // Horizon - brand the server window
+         try {
+-            frame.setIconImage(javax.imageio.ImageIO.read(java.util.Objects.requireNonNull(MinecraftServerGui.class.getClassLoader().getResourceAsStream("purpur-logo.png")))); // Purpur - Rebrand
++            frame.setIconImage(javax.imageio.ImageIO.read(java.util.Objects.requireNonNull(MinecraftServerGui.class.getClassLoader().getResourceAsStream("logo.png")))); // Horizon - use Horizon logo
+         } catch (java.io.IOException ignore) {
+         }
+         // Paper end - Improve ServerGUI
+@@ -71,7 +_,7 @@
+             @Override
+             public void windowClosing(final WindowEvent event) {
+                 if (!gui.isClosing.getAndSet(true)) {
+-                    frame.setTitle("Purpur Minecraft server - shutting down!"); // Purpur - Improve GUI
++                    frame.setTitle("Horizon Minecraft server - shutting down!"); // Horizon - brand the shutdown title
+                     server.halt(true);
+                     gui.runFinalizers();
+                 }
+@@ -236,7 +_,7 @@
+ 
+     // Paper start - Add onboarding message for initial server start
+     private JComponent buildOnboardingPanel() {
+-        String onboardingLink = "https://docs.papermc.io/paper/next-steps";
++        String onboardingLink = "https://github.com/GideonWhite1029/Horizon"; // Horizon - link to the Horizon project
+         JPanel jPanel = new JPanel();
+ 
+         javax.swing.JLabel jLabel = new javax.swing.JLabel("If you need help setting up your server you can visit:");

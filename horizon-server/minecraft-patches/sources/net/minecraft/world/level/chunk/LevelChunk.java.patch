@@ -1,0 +1,30 @@
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -127,6 +_,19 @@
+     private final int maxSection;
+     private final BlockState defaultBlockState;
+ 
++    // Horizon start - Pufferfish: optimize random calls in chunk ticking
++    private int lightningTick;
++
++    public final boolean shouldDoLightning(final net.minecraft.util.RandomSource random) {
++        if (this.lightningTick-- <= 0) {
++            final int thunderChance = this.level.paperConfig().environment.thunderChance;
++            this.lightningTick = random.nextInt(Math.max(1, thunderChance)) << 1;
++            return true;
++        }
++        return false;
++    }
++    // Horizon end - Pufferfish: optimize random calls in chunk ticking
++
+     @Override
+     public final BlockState moonrise$getBlock(final int x, final int y, final int z) {
+         return this.getBlockStateFinal(x, y, z);
+@@ -171,6 +_,7 @@
+         final boolean empty = ((Object)this instanceof EmptyLevelChunk);
+         this.defaultBlockState = empty ? VOID_AIR_BLOCKSTATE : AIR_BLOCKSTATE;
+         // Paper end - get block chunk optimisation
++        this.lightningTick = this.level.getRandom().nextInt(100000) << 1; // Horizon - Pufferfish: optimize random calls in chunk ticking
+     }
+ 
+     public LevelChunk(final ServerLevel level, final ProtoChunk protoChunk, final LevelChunk.@Nullable PostLoadProcessor postLoad) {

@@ -5,6 +5,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * DTO serialized into metaData.json for a replay recording.
+ */
 public class RecordMetaData {
 
     public static final int CURRENT_FILE_FORMAT_VERSION = 14;

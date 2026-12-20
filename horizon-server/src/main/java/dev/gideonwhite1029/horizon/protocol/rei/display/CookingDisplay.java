@@ -28,10 +28,10 @@ public abstract class CookingDisplay extends Display {
         CookingDisplay::getCookTime,
         CookingDisplay::of
     );
-    protected float xp;
-    protected double cookTime;
+    private final float xp;
+    private final double cookTime;
 
-    private CookingDisplay(@NotNull List<EntryIngredient> inputs, @NotNull List<EntryIngredient> outputs, @NotNull Identifier id, float xp, double cookTime) {
+    private CookingDisplay(final @NotNull List<EntryIngredient> inputs, final @NotNull List<EntryIngredient> outputs, final @NotNull Identifier id, final float xp, final double cookTime) {
         super(inputs, outputs, id);
         this.xp = xp;
         this.cookTime = cookTime;
@@ -60,6 +60,7 @@ public abstract class CookingDisplay extends Display {
         return cookTime;
     }
 
+    @Override
     public StreamCodec<RegistryFriendlyByteBuf, CookingDisplay> streamCodec() {
         return CODEC;
     }

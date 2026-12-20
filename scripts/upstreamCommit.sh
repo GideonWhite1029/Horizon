@@ -6,10 +6,11 @@
 # param: bashHash - the commit hash to use for comparing commits (baseHash...HEAD)
 
 (
-set -e
+set -eo pipefail
 PS1="$"
 
-purpur=$(curl -H "Accept: application/vnd.github.v3+json" https://api.github.com/repos/PurpurMC/Purpur/compare/$1...ver/26.1.2 | jq -r '.commits[] | "PurpurMC/Purpur@\(.sha[:7]) \(.commit.message | split("\r\n")[0] | split("\n")[0])"')
+upstream=$(sed -n 's/^purpurCommit = //p' gradle.properties)
+purpur=$(curl -fsS -H "Accept: application/vnd.github.v3+json" "https://api.github.com/repos/PurpurMC/Purpur/compare/$1...$upstream" | jq -r '.commits[] | "PurpurMC/Purpur@\(.sha[:7]) \(.commit.message | split("\r\n")[0] | split("\n")[0])"')
 
 updated=""
 logsuffix=""

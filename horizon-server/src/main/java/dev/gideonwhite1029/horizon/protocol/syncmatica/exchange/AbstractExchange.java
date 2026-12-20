@@ -9,8 +9,8 @@ import java.util.UUID;
 public abstract class AbstractExchange implements Exchange {
 
     private final ExchangeTarget partner;
-    private boolean success = false;
-    private boolean finished = false;
+    private volatile boolean success = false;
+    private volatile boolean finished = false;
 
     protected AbstractExchange(final ExchangeTarget partner) {
         this.partner = partner;
@@ -40,8 +40,8 @@ public abstract class AbstractExchange implements Exchange {
 
     @Override
     public void close(final boolean notifyPartner) {
-        finished = true;
         success = false;
+        finished = true;
         onClose();
         if (notifyPartner) {
             sendCancelPacket();
@@ -59,8 +59,8 @@ public abstract class AbstractExchange implements Exchange {
     }
 
     protected void succeed() {
-        finished = true;
         success = true;
+        finished = true;
         onClose();
     }
 }

@@ -1,0 +1,29 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+@@ -1387,6 +_,17 @@
+         this.getHandle().lookAt(toNmsAnchor(playerAnchor), ((CraftEntity) entity).getHandle(), toNmsAnchor(entityAnchor));
+     }
+ 
++    // Horizon start - smooth teleports API
++    @Override
++    public boolean teleportWithoutRespawn(Location location) {
++        ServerPlayer serverPlayer = getHandle();
++        serverPlayer.smoothWorldTeleport = true;
++        boolean teleportResult = teleport(location);
++        serverPlayer.smoothWorldTeleport = false;
++        return teleportResult;
++    }
++    // Horizon end - smooth teleports API
++
+     @Override
+     protected boolean teleport0(Location location, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause, io.papermc.paper.entity.TeleportFlag... flags) {
+         if (this.getHandle().connection == null) {
+@@ -2138,7 +_,7 @@
+ 
+     @Override
+     public boolean canSee(Player player) {
+-        return this.canSee((org.bukkit.entity.Entity) player);
++        return !(player instanceof dev.gideonwhite1029.horizon.replay.Photographer) && this.canSee((org.bukkit.entity.Entity) player); // Horizon - skip photographer
+     }
+ 
+     @Override

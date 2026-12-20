@@ -1,0 +1,759 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GideonWhite1029 <gideonwhite1029@gmail.com>
+Date: Mon, 20 Jan 2025 23:16:16 +0300
+Subject: [PATCH] Secure Seed
+
+Original license: MIT
+Original project: https://github.com/Winds-Studio/Leaf
+
+diff --git a/net/minecraft/server/Main.java b/net/minecraft/server/Main.java
+index 9ace29ffb0eb8f8519d6c8905acef08f927b8aaf..68b804885f7990b7e339349e4004266097af2de4 100644
+--- a/net/minecraft/server/Main.java
++++ b/net/minecraft/server/Main.java
+@@ -130,6 +130,7 @@ public class Main {
+             // Paper end - Perf: Init DataConverter asynchronously
+             Util.startTimerHackThread();
+             Path settingsFile = Paths.get("server.properties");
++            dev.gideonwhite1029.horizon.HorizonConfig.loadEarly((File) options.valueOf("horizon-settings")); // Horizon - load secure-seed before world options
+             DedicatedServerSettings settings = new DedicatedServerSettings(options); // CraftBukkit - CLI argument support
+             settings.forceSave();
+             // Paper start
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 2704f288e2b82441c273a55e559f0ea8001ac792..2bf6fce68cf94cb00dd2d3275466a0aa648455c8 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -809,7 +809,16 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+             ServerChunkCache chunkSource = level.getChunkSource();
+             // CraftBukkit start
+             if (level.generator != null) {
+-                java.util.Random rand = new java.util.Random(level.getSeed());
++                // Horizon start - Feature Secure Seed
++                final long spawnSeed;
++                if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++                    dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(level);
++                    spawnSeed = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.MOB_SPAWN, 0).nextLong();
++                } else {
++                    spawnSeed = level.getSeed();
++                }
++                java.util.Random rand = new java.util.Random(spawnSeed);
++                // Horizon end - Feature Secure Seed
+                 org.bukkit.Location spawn = level.generator.getFixedSpawnLocation(level.getWorld(), rand);
+ 
+                 if (spawn != null && spawn.getWorld() != null) {
+diff --git a/net/minecraft/server/commands/RandomCommand.java b/net/minecraft/server/commands/RandomCommand.java
+index 1f857eae5a2413002bab2a253abc286b6415cb5a..a990f79f7abad3646873b2e6db3e7a8f9cc8b227 100644
+--- a/net/minecraft/server/commands/RandomCommand.java
++++ b/net/minecraft/server/commands/RandomCommand.java
+@@ -175,7 +175,16 @@ public class RandomCommand {
+ 
+     private static int resetSequence(final CommandSourceStack source, final Identifier sequence) throws CommandSyntaxException {
+         ServerLevel level = source.getLevel();
+-        source.getServer().getRandomSequences().reset(sequence, level.getSeed());
++        // Horizon start - Feature Secure Seed
++        final long sequenceSeed;
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(level);
++            sequenceSeed = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, 0).nextLong();
++        } else {
++            sequenceSeed = level.getSeed();
++        }
++        source.getServer().getRandomSequences().reset(sequence, sequenceSeed);
++        // Horizon end - Feature Secure Seed
+         source.sendSuccess(() -> Component.translatable("commands.random.reset.success", Component.translationArg(sequence)), false);
+         return Command.SINGLE_SUCCESS;
+     }
+@@ -184,7 +193,16 @@ public class RandomCommand {
+         final CommandSourceStack source, final Identifier sequence, final int salt, final boolean includeWorldSeed, final boolean includeSequenceId
+     ) throws CommandSyntaxException {
+         ServerLevel level = source.getLevel();
+-        source.getServer().getRandomSequences().reset(sequence, level.getSeed(), salt, includeWorldSeed, includeSequenceId);
++        // Horizon start - Feature Secure Seed
++        final long sequenceSeed;
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(level);
++            sequenceSeed = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, salt).nextLong();
++        } else {
++            sequenceSeed = level.getSeed();
++        }
++        source.getServer().getRandomSequences().reset(sequence, sequenceSeed, salt, includeWorldSeed, includeSequenceId);
++        // Horizon end - Feature Secure Seed
+         source.sendSuccess(() -> Component.translatable("commands.random.reset.success", Component.translationArg(sequence)), false);
+         return Command.SINGLE_SUCCESS;
+     }
+diff --git a/net/minecraft/server/dedicated/DedicatedServerProperties.java b/net/minecraft/server/dedicated/DedicatedServerProperties.java
+index 2f81a54e6d1abca82d55b3682088e2435501be09..5072ec6bb2c6122e7ce58b90dc9819007ec0b14d 100644
+--- a/net/minecraft/server/dedicated/DedicatedServerProperties.java
++++ b/net/minecraft/server/dedicated/DedicatedServerProperties.java
+@@ -145,7 +145,17 @@ public class DedicatedServerProperties extends Settings<DedicatedServerPropertie
+         String levelSeed = this.get("level-seed", "");
+         boolean generateStructures = this.get("generate-structures", true);
+         long seed = WorldOptions.parseSeed(levelSeed).orElse(WorldOptions.randomSeed());
+-        this.worldOptions = new WorldOptions(seed, generateStructures, false);
++
++        // Horizon start - Matter - Feature Secure Seed
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            String featureSeedStr = this.get("feature-level-seed", "");
++            long[] featureSeed = dev.gideonwhite1029.horizon.matter.Globals.parseSeed(featureSeedStr)
++                    .orElse(dev.gideonwhite1029.horizon.matter.Globals.createRandomWorldSeed());
++            this.worldOptions = new WorldOptions(seed, featureSeed, generateStructures, false);
++        } else {
++            // Horizon end - Matter - Feature Secure Seed
++            this.worldOptions = new WorldOptions(seed, generateStructures, false);
++        }
+         this.worldDimensionData = new DedicatedServerProperties.WorldDimensionData(
+             this.get("generator-settings", s -> GsonHelper.parse(!s.isEmpty() ? s : "{}"), new JsonObject()),
+             this.get("level-type", v -> v.toLowerCase(Locale.ROOT), WorldPresets.NORMAL.identifier().toString())
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 1c9cf98a70f52489d917745a910b13ea807dc363..5c8bd4ac13e25de53d3b99e9a1a9b7d0c397ce9c 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -651,6 +651,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+ 
+     public ChunkGenerator getGenerator() {
++        dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(level); // Horizon - Feature Secure Seed
+         return this.chunkMap.generator();
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index da9155546d803a43aafabac0ddb420039d944ed1..a31698b188ebee6d3402ca9815f38f94d9ead729 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -693,6 +693,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             generator = new org.bukkit.craftbukkit.generator.CustomChunkGenerator(this, generator, gen);
+         }
+         // CraftBukkit end
++        dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(this); // Horizon - Feature Secure Seed
+         boolean syncWrites = server.forceSynchronousWrites();
+         DataFixer fixerUpper = server.getFixerUpper();
+         // Paper - rewrite chunk system
+diff --git a/net/minecraft/world/entity/monster/cubemob/Slime.java b/net/minecraft/world/entity/monster/cubemob/Slime.java
+index 75025e31f69cdab825753fab6e9cfed813617d70..a96dbc5f8fe1be42f54b55acd754529bee27a4b7 100644
+--- a/net/minecraft/world/entity/monster/cubemob/Slime.java
++++ b/net/minecraft/world/entity/monster/cubemob/Slime.java
+@@ -169,7 +169,12 @@ public class Slime extends AbstractCubeMob implements Enemy {
+             }
+ 
+             ChunkPos chunkPos = ChunkPos.containing(pos);
+-            boolean slimeChunk = level.getMinecraftWorld().paperConfig().entities.spawning.allChunksAreSlimeChunks || WorldgenRandom.seedSlimeChunk(chunkPos.x(), chunkPos.z(), worldGenLevel.getSeed(), level.getMinecraftWorld().paperConfig().entities.spawning.slimeChunkSeed.or(987234911L)).nextInt(10) == 0; // Paper
++            // Horizon start - Feature Secure Seed
++            final var spawning = level.getMinecraftWorld().paperConfig().entities.spawning;
++            boolean slimeChunk = spawning.allChunksAreSlimeChunks || (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? level.getChunk(chunkPos.x(), chunkPos.z()).isSlimeChunk()
++                : WorldgenRandom.seedSlimeChunk(chunkPos.x(), chunkPos.z(), worldGenLevel.getSeed(), spawning.slimeChunkSeed.or(987234911L)).nextInt(10) == 0);
++            // Horizon end - Feature Secure Seed
+             // Paper start - Replace rules for Height in Slime Chunks
+             final double maxHeightSlimeChunk = level.getMinecraftWorld().paperConfig().entities.spawning.slimeSpawnHeight.slimeChunk.maximum;
+             if (random.nextInt(10) == 0 && slimeChunk && pos.getY() < maxHeightSlimeChunk) {
+diff --git a/net/minecraft/world/level/block/entity/PotentSulfurBlockEntity.java b/net/minecraft/world/level/block/entity/PotentSulfurBlockEntity.java
+index 36ff08b80293249e6687404995cebef893cdd95c..56e89561ff458683ecc0b669d9335549c27b9c81 100644
+--- a/net/minecraft/world/level/block/entity/PotentSulfurBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/PotentSulfurBlockEntity.java
+@@ -183,6 +183,12 @@ public class PotentSulfurBlockEntity extends BlockEntity {
+     }
+ 
+     public static RandomSource geyserPositional(final ServerLevel level, final BlockPos pos) {
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) { // Horizon - Feature Secure Seed
++            dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(level);
++            return new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                pos.getX(), pos.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.POTENT_SULFUR_GEYSER, pos.getY()
++            );
++        }
+         return new XoroshiroRandomSource(level.getSeed() ^ -904011478L).forkPositional().at(pos);
+     }
+ 
+diff --git a/net/minecraft/world/level/block/entity/trialspawner/TrialSpawnerStateData.java b/net/minecraft/world/level/block/entity/trialspawner/TrialSpawnerStateData.java
+index 7dc3ea431d04def1f74dd25bad5214dd547a6c97..3e488efd3ab8646e89b4ab99b0feeb4d014ff56c 100644
+--- a/net/minecraft/world/level/block/entity/trialspawner/TrialSpawnerStateData.java
++++ b/net/minecraft/world/level/block/entity/trialspawner/TrialSpawnerStateData.java
+@@ -298,6 +298,12 @@ public class TrialSpawnerStateData {
+ 
+     private static long lowResolutionPosition(final ServerLevel level, final BlockPos pos) {
+         BlockPos lowResolutionPosition = new BlockPos(Mth.floor(pos.getX() / 30.0F), Mth.floor(pos.getY() / 20.0F), Mth.floor(pos.getZ() / 30.0F));
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) { // Horizon - Feature Secure Seed
++            dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(level);
++            return new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                lowResolutionPosition.getX(), lowResolutionPosition.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.TRIAL_SPAWNER_LOOT, lowResolutionPosition.getY()
++            ).nextLong();
++        }
+         return level.getSeed() + lowResolutionPosition.asLong();
+     }
+ 
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+index 0277e9ed132fd4b2b83e9154366ddd61416ba8a9..9ea6e0d51fbf1d40f379cc40ab1f2a9147c72c83 100644
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -77,6 +77,10 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+     public final Map<BlockPos, BlockEntity> blockEntities = new Object2ObjectOpenHashMap<>();
+     protected final LevelHeightAccessor levelHeightAccessor;
+     protected final LevelChunkSection[] sections;
++    // Horizon start - Feature Secure Seed
++    private boolean slimeChunk;
++    private boolean hasComputedSlimeChunk;
++    // Horizon end - Feature Secure Seed
+     // CraftBukkit start - SPIGOT-6814: move to ChunkAccess to account for 1.17 to 1.18 chunk upgrading.
+     private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
+     public org.bukkit.craftbukkit.persistence.DirtyCraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.DirtyCraftPersistentDataContainer(ChunkAccess.DATA_TYPE_REGISTRY);
+@@ -200,6 +204,17 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+         return GameEventListenerRegistry.NOOP;
+     }
+ 
++    // Horizon start - Feature Secure Seed
++    public boolean isSlimeChunk() {
++        if (!hasComputedSlimeChunk) {
++            hasComputedSlimeChunk = true;
++            slimeChunk = dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom.seedSlimeChunk(chunkPos.x(), chunkPos.z()).nextInt(10) == 0;
++        }
++
++        return slimeChunk;
++    }
++    // Horizon end - Feature Secure Seed
++
+     public abstract BlockState getBlockState(final int x, final int y, final int z); // Paper
+ 
+     public @Nullable BlockState setBlockState(final BlockPos pos, final BlockState state) {
+diff --git a/net/minecraft/world/level/chunk/ChunkGenerator.java b/net/minecraft/world/level/chunk/ChunkGenerator.java
+index 4b423b51d05d9b7e1c151d512c80a9632d59bc80..270d4470db43b0a6010978ba3f8ee9696557ab8d 100644
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -401,8 +401,12 @@ public abstract class ChunkGenerator {
+             Map<Integer, List<Structure>> structuresByStep = structuresRegistry.stream()
+                 .collect(Collectors.groupingBy(structure -> structure.step().ordinal()));
+             List<FeatureSorter.StepFeatureData> featureList = this.featuresPerStep.get();
+-            WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
++            // Horizon start - Feature Secure Seed
++            WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(origin.getX(), origin.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, 0)
++                : new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
+             long decorationSeed = random.setDecorationSeed(level.getSeed(), origin.getX(), origin.getZ());
++            // Horizon end - Feature Secure Seed
+             Set<Holder<Biome>> possibleBiomes = new ObjectArraySet<>();
+             ChunkPos.rangeClosed(sectionPos.chunk(), 1).forEach(chunkPos -> {
+                 ChunkAccess chunkInRange = level.getChunk(chunkPos.x(), chunkPos.z());
+@@ -596,7 +600,11 @@ public abstract class ChunkGenerator {
+             int x = chunk.getPos().x();
+             int z = chunk.getPos().z();
+             for (org.bukkit.generator.BlockPopulator populator : world.getPopulators()) {
+-                WorldgenRandom seededrandom = new WorldgenRandom(new net.minecraft.world.level.levelgen.LegacyRandomSource(level.getSeed()));
++                // Horizon start - Feature Secure Seed
++                WorldgenRandom seededrandom = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                        ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(x, z, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, 0)
++                        : new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
++                // Horizon end - Feature Secure Seed
+                 seededrandom.setDecorationSeed(level.getSeed(), x, z);
+                 populator.populate(world, new org.bukkit.craftbukkit.util.RandomSourceWrapper.RandomWrapper(seededrandom), x, z, limitedRegion);
+             }
+diff --git a/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java b/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java
+index ad3f9d6775eefe42f66d2c4e2cd592a6bbfec037..4b0372215c99c16aa3fae11a86052c00a887f898 100644
+--- a/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java
++++ b/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java
+@@ -165,15 +165,15 @@ public class ChunkGeneratorStructureState {
+         List<CompletableFuture<ChunkPos>> tasks = new ArrayList<>(count);
+         int spread = placement.spread();
+         HolderSet<Biome> preferredBiomes = placement.preferredBiomes();
+-        RandomSource random = RandomSource.create();
+-        // Paper start - Add missing structure set seed configs
+-        final java.util.OptionalLong configuredSeed = structureSet.unwrapKey().map(this.config.structureSeeds::seed).orElse(java.util.OptionalLong.empty()); // Paper - Configurable structure set seeds
+-        if (configuredSeed.isPresent()) {
+-            random.setSeed(configuredSeed.getAsLong());
++        // Horizon start - Feature Secure Seed
++        final RandomSource random;
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            random = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.STRONGHOLDS, 0);
+         } else {
+-        // Paper end - Add missing structure set seed configs
+-        random.setSeed(this.concentricRingsSeed);
+-        } // Paper - Add missing structure set seed configs
++            final java.util.OptionalLong configuredSeed = structureSet.unwrapKey().map(this.config.structureSeeds::seed).orElse(java.util.OptionalLong.empty());
++            random = RandomSource.create(configuredSeed.orElse(this.concentricRingsSeed));
++        }
++        // Horizon end - Feature Secure Seed
+         double angle = random.nextDouble() * Math.PI * 2.0;
+         int positionInCircle = 0;
+         int circle = 0;
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index e8af30f4f2a421e3aa538583d01027093808fe9a..16aea14e80769d542399ff6a194cfc775d25cf00 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -646,11 +646,22 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+             if (this.needsDecoration) {
+                 this.needsDecoration = false;
++                // Horizon start - Feature Secure Seed
++                final long populationSeed;
++                if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++                    if (this.level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
++                        dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(serverLevel);
++                    }
++                    populationSeed = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(this.chunkPos.x(), this.chunkPos.z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.POPULATION, 0).nextLong();
++                } else {
++                    populationSeed = this.level.getSeed();
++                }
+                 java.util.Random random = new java.util.Random();
+-                random.setSeed(this.level.getSeed());
++                random.setSeed(populationSeed);
+                 long xRand = random.nextLong() / 2L * 2L + 1L;
+                 long zRand = random.nextLong() / 2L * 2L + 1L;
+-                random.setSeed((long)this.chunkPos.x() * xRand + (long)this.chunkPos.z() * zRand ^ this.level.getSeed());
++                random.setSeed((long)this.chunkPos.x() * xRand + (long)this.chunkPos.z() * zRand ^ populationSeed);
++                // Horizon end - Feature Secure Seed
+ 
+                 org.bukkit.World world = this.level.getWorld();
+                 if (world != null) {
+diff --git a/net/minecraft/world/level/chunk/status/ChunkStep.java b/net/minecraft/world/level/chunk/status/ChunkStep.java
+index ad474297f55e28579912c64c0b7ff1edad8debaf..d7773677dfad9c1d9c1ef2b676edf57bc0bcd548 100644
+--- a/net/minecraft/world/level/chunk/status/ChunkStep.java
++++ b/net/minecraft/world/level/chunk/status/ChunkStep.java
+@@ -62,6 +62,7 @@ public final class ChunkStep implements ca.spottedleaf.moonrise.patches.chunk_sy
+     }
+ 
+     public CompletableFuture<ChunkAccess> apply(final WorldGenContext context, final StaticCache2D<GenerationChunkHolder> cache, final ChunkAccess chunk) {
++        dev.gideonwhite1029.horizon.matter.Globals.setupGlobals(context.level()); // Horizon - Feature Secure Seed
+         if (chunk.getPersistedStatus().isBefore(this.targetStatus)) {
+             String stepName = this.targetStatus.getName();
+ 
+diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+index 206e9b454b504988e1457995a8753e4cbf3e1f75..5ecca3d774cfcbe968c86e83383b93da95e0df69 100644
+--- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
++++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+@@ -176,7 +176,13 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+             return null;
+         }
+ 
+-        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
++        // Horizon start - Feature Secure Seed
++        final boolean secureSeed = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed;
++        final dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom cryptoRandom = secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.CARVER, 0)
++            : null;
++        WorldgenRandom random = secureSeed ? cryptoRandom : new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
++        // Horizon end - Feature Secure Seed
+         int range = 8;
+         ChunkPos pos = chunk.getPos();
+         int protectedBlocksOnTop = chunk.isUpgrading() ? 0 : 7;
+@@ -200,7 +206,11 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+ 
+                 for (Holder<WorldCarver> carverHolder : carvers) {
+                     WorldCarver carver = carverHolder.value();
+-                    random.setLargeFeatureSeed(randomState.seed() + index, sourcePos.x(), sourcePos.z());
++                    if (cryptoRandom != null) {
++                        cryptoRandom.setSecureSeed(sourcePos.x(), sourcePos.z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.CARVER, index); // Horizon - Feature Secure Seed
++                    } else {
++                        random.setLargeFeatureSeed(randomState.seed() + index, sourcePos.x(), sourcePos.z());
++                    }
+                     if (carver.isStartChunk(random)) {
+                         carver.carve(verticalAnchorContext, random, chunk.getPos(), sourcePos, mask);
+                     }
+@@ -322,8 +332,15 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+         if (!this.settings.value().disableMobGeneration()) {
+             ChunkPos center = worldGenRegion.getCenter();
+             BlockPos sourcePos = center.getWorldPosition().atY(worldGenRegion.getMaxY());
+-            WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
+-            random.setDecorationSeed(worldGenRegion.getSeed(), center.getMinBlockX(), center.getMinBlockZ());
++            // Horizon start - Feature Secure Seed
++            final WorldgenRandom random;
++            if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++                random = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(center.getMinBlockX(), center.getMinBlockZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.MOB_SPAWN, 0);
++            } else {
++                random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
++                random.setDecorationSeed(worldGenRegion.getSeed(), center.getMinBlockX(), center.getMinBlockZ());
++            }
++            // Horizon end - Feature Secure Seed
+             NaturalSpawner.spawnMobsForChunkGeneration(worldGenRegion, sourcePos, center, random);
+         }
+     }
+diff --git a/net/minecraft/world/level/levelgen/WorldOptions.java b/net/minecraft/world/level/levelgen/WorldOptions.java
+index 4ad94af024d81b7dfe910dcee2a6ec7a9b200d56..531057bb48d6094cdbbd0c150ca1eeaa73859c62 100644
+--- a/net/minecraft/world/level/levelgen/WorldOptions.java
++++ b/net/minecraft/world/level/levelgen/WorldOptions.java
+@@ -10,9 +10,12 @@ import net.minecraft.util.RandomSource;
+ import org.apache.commons.lang3.StringUtils;
+ 
+ public class WorldOptions {
++    // Horizon start - Feature Secure Seed
++    private static final com.google.gson.Gson gson = new com.google.gson.Gson();
+     public static final MapCodec<WorldOptions> CODEC = RecordCodecBuilder.mapCodec(
+         i -> i.group(
+                 Codec.LONG.fieldOf("seed").stable().forGetter(WorldOptions::seed),
++                Codec.STRING.optionalFieldOf("feature_seed").stable().forGetter(WorldOptions::featureSeedOptional),
+                 ExtraCodecs.optionalAlwaysPresentFieldOf(Codec.BOOL, "generate_structures", true).stable().forGetter(WorldOptions::generateStructures),
+                 ExtraCodecs.optionalAlwaysPresentFieldOf(Codec.BOOL, "bonus_chest", false).stable().forGetter(WorldOptions::generateBonusChest),
+                 Codec.STRING.lenientOptionalFieldOf("legacy_custom_options").stable().forGetter(s -> s.legacyCustomOptions)
+@@ -21,6 +24,8 @@ public class WorldOptions {
+     );
+     public static final WorldOptions DEMO_OPTIONS = new WorldOptions("North Carolina".hashCode(), true, true);
+     private final long seed;
++    private long[] featureSeed;
++    // Horizon end - Feature Secure Seed
+     private final boolean generateStructures;
+     private final boolean generateBonusChest;
+     private final Optional<String> legacyCustomOptions;
+@@ -29,6 +34,31 @@ public class WorldOptions {
+         this(seed, generateStructures, generateBonusChest, Optional.empty());
+     }
+ 
++    // Horizon start - Feature Secure Seed
++    public WorldOptions(long seed, long[] featureSeed, boolean generateStructures, boolean bonusChest) {
++        this(seed, featureSeed, generateStructures, bonusChest, Optional.empty());
++    }
++
++    private static long[] decodeFeatureSeed(final Optional<String> featureSeedJson) {
++        if (featureSeedJson != null && featureSeedJson.isPresent()) {
++            try {
++                final long[] parsed = gson.fromJson(featureSeedJson.get(), long[].class);
++                if (parsed != null && parsed.length == dev.gideonwhite1029.horizon.matter.Globals.WORLD_SEED_LONGS) {
++                    return parsed;
++                }
++            } catch (RuntimeException ignored) {
++            }
++        }
++        return dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? dev.gideonwhite1029.horizon.matter.Globals.createRandomWorldSeed()
++            : new long[0];
++    }
++
++    private WorldOptions(long seed, Optional<String> featureSeedJson, boolean generateStructures, boolean bonusChest, Optional<String> legacyCustomOptions) {
++        this(seed, decodeFeatureSeed(featureSeedJson), generateStructures, bonusChest, legacyCustomOptions);
++    }
++    // Horizon end - Feature Secure Seed
++
+     public static WorldOptions defaultWithRandomSeed() {
+         return new WorldOptions(randomSeed(), true, false);
+     }
+@@ -37,17 +67,44 @@ public class WorldOptions {
+         return new WorldOptions(randomSeed(), false, false);
+     }
+ 
+-    private WorldOptions(final long seed, final boolean generateStructures, final boolean generateBonusChest, final Optional<String> legacyCustomOptions) {
++    // Horizon start - Feature Secure Seed
++    private WorldOptions(long seed, long[] featureSeed, boolean generateStructures, boolean bonusChest, Optional<String> legacyCustomOptions) {
+         this.seed = seed;
++        this.featureSeed = featureSeed;
+         this.generateStructures = generateStructures;
+-        this.generateBonusChest = generateBonusChest;
++        this.generateBonusChest = bonusChest;
+         this.legacyCustomOptions = legacyCustomOptions;
+     }
++    // Horizon end - Feature Secure Seed
++
++    private WorldOptions(final long seed, final boolean generateStructures, final boolean generateBonusChest, final Optional<String> legacyCustomOptions) {
++        this(seed, dev.gideonwhite1029.horizon.HorizonConfig.secureSeed ? dev.gideonwhite1029.horizon.matter.Globals.createRandomWorldSeed() : new long[0],
++            generateStructures, generateBonusChest, legacyCustomOptions);
++    }
+ 
+     public long seed() {
+         return this.seed;
+     }
+ 
++    // Horizon start - Feature Secure Seed
++    public synchronized long[] featureSeed() {
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            && (this.featureSeed == null || this.featureSeed.length != dev.gideonwhite1029.horizon.matter.Globals.WORLD_SEED_LONGS)) {
++            this.featureSeed = dev.gideonwhite1029.horizon.matter.Globals.createRandomWorldSeed();
++        }
++        return this.featureSeed == null ? new long[0] : this.featureSeed;
++    }
++
++    private Optional<String> featureSeedOptional() {
++        final long[] seed = this.featureSeed();
++        return seed.length == 0 ? Optional.empty() : Optional.of(gson.toJson(seed));
++    }
++
++    public String featureSeedSerialize() {
++        return gson.toJson(this.featureSeed());
++    }
++    // Horizon end - Feature Secure Seed
++
+     public boolean generateStructures() {
+         return this.generateStructures;
+     }
+@@ -60,17 +117,19 @@ public class WorldOptions {
+         return this.legacyCustomOptions.isPresent();
+     }
+ 
++    // Horizon start - Feature Secure Seed
+     public WorldOptions withBonusChest(final boolean generateBonusChest) {
+-        return new WorldOptions(this.seed, this.generateStructures, generateBonusChest, this.legacyCustomOptions);
++        return new WorldOptions(this.seed, this.featureSeed(), this.generateStructures, generateBonusChest, this.legacyCustomOptions);
+     }
+ 
+     public WorldOptions withStructures(final boolean generateStructures) {
+-        return new WorldOptions(this.seed, generateStructures, this.generateBonusChest, this.legacyCustomOptions);
++        return new WorldOptions(this.seed, this.featureSeed(), generateStructures, this.generateBonusChest, this.legacyCustomOptions);
+     }
+ 
+     public WorldOptions withSeed(final OptionalLong seed) {
+         return new WorldOptions(seed.orElse(randomSeed()), this.generateStructures, this.generateBonusChest, this.legacyCustomOptions);
+     }
++    // Horizon end - Feature Secure Seed
+ 
+     public static OptionalLong parseSeed(String seedString) {
+         seedString = seedString.trim();
+diff --git a/net/minecraft/world/level/levelgen/feature/EndSpikeFeature.java b/net/minecraft/world/level/levelgen/feature/EndSpikeFeature.java
+index c4e2839bf9735e0e5e9849032af4f2a5da789024..d20e4275d142d7cfb65334e6a7aa60a4917b7265 100644
+--- a/net/minecraft/world/level/levelgen/feature/EndSpikeFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/EndSpikeFeature.java
+@@ -46,7 +46,11 @@ public record EndSpikeFeature(List<EndSpikeFeature.EndSpike> spikes, boolean cry
+     );
+ 
+     public static List<EndSpikeFeature.EndSpike> getSpikesForLevel(final WorldGenLevel level) {
+-        RandomSource random = RandomSource.createThreadLocalInstance(level.getSeed());
++        // Horizon start - Feature Secure Seed
++        RandomSource random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.END_SPIKES, 0)
++            : RandomSource.createThreadLocalInstance(level.getSeed());
++        // Horizon end - Feature Secure Seed
+         long key = random.nextLong() & 65535L;
+         return SPIKE_CACHE.getUnchecked(key);
+     }
+diff --git a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+index cda07f5a689bc23bcfe5bfccf4049d75c18202cb..1a8d9ec479f1a7a64b4e67a3397179e579e5ebb9 100644
+--- a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+@@ -78,7 +78,12 @@ public record GeodeFeature(
+     public boolean place(final WorldGenLevel level, final ChunkGenerator chunkGenerator, final RandomSource random, final BlockPos origin) {
+         List<Pair<BlockPos, Integer>> points = new ArrayList<>();
+         int numPoints = this.distributionPoints.sample(random);
+-        Noise noise = NOISE_PARAMETERS.create(new WorldgenRandom(new LegacyRandomSource(level.getSeed())));
++        // Horizon start - Feature Secure Seed
++        final WorldgenRandom noiseRandom = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(0, 0, dev.gideonwhite1029.horizon.matter.Globals.Salt.GEODE_FEATURE, 0)
++            : new WorldgenRandom(new LegacyRandomSource(level.getSeed()));
++        Noise noise = NOISE_PARAMETERS.create(noiseRandom);
++        // Horizon end - Feature Secure Seed
+         List<BlockPos> crackPoints = new ArrayList<>();
+         double crackSizeAdjustment = (double)numPoints / this.outerWallDistance.maxInclusive();
+         double innerAir = 1.0 / Math.sqrt(this.layerSettings.filling);
+diff --git a/net/minecraft/world/level/levelgen/structure/Structure.java b/net/minecraft/world/level/levelgen/structure/Structure.java
+index cf7bde8b09433221fbc4e585b656baf9b3a2a872..5539856b047ff4a96aded495b516ad6a5d854b80 100644
+--- a/net/minecraft/world/level/levelgen/structure/Structure.java
++++ b/net/minecraft/world/level/levelgen/structure/Structure.java
+@@ -253,6 +253,13 @@ public abstract class Structure {
+         }
+ 
+         private static WorldgenRandom makeRandom(final long seed, final ChunkPos chunkPos) {
++            // Horizon start - Feature Secure Seed
++            if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++                return new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                        chunkPos.x(), chunkPos.z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.GENERATE_FEATURE, seed
++                );
++            }
++            // Horizon end - Feature Secure Seed
+             WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+             random.setLargeFeatureSeed(seed, chunkPos.x(), chunkPos.z());
+             return random;
+diff --git a/net/minecraft/world/level/levelgen/structure/StructureSet.java b/net/minecraft/world/level/levelgen/structure/StructureSet.java
+index f753f968ea2755426a67243f75751482b04c8cac..f3118176246fefd7eef6260cc54a1e14be9873c9 100644
+--- a/net/minecraft/world/level/levelgen/structure/StructureSet.java
++++ b/net/minecraft/world/level/levelgen/structure/StructureSet.java
+@@ -72,8 +72,17 @@ public record StructureSet(List<StructureSet.StructureSelectionEntry> structures
+ 
+         ArrayList<StructureSet.StructureSelectionEntry> options = new ArrayList<>(this.structures.size());
+         options.addAll(this.structures);
+-        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+-        random.setLargeFeatureSeed(state.getLevelSeed(), chunkPos.x(), chunkPos.z());
++        // Horizon start - Feature Secure Seed
++        final WorldgenRandom random;
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            random = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                chunkPos.x(), chunkPos.z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.GENERATE_FEATURE, 0
++            );
++        } else {
++            random = new WorldgenRandom(new LegacyRandomSource(0L));
++            random.setLargeFeatureSeed(state.getLevelSeed(), chunkPos.x(), chunkPos.z());
++        }
++        // Horizon end - Feature Secure Seed
+         int total = 0;
+ 
+         for (StructureSet.StructureSelectionEntry option : options) {
+diff --git a/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java b/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java
+index de20fce2b1398e6a4263a05e0fd1d9c457a3efb4..98cb83849d92556b8965868705a8b5aa7539a0dc 100644
+--- a/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java
+@@ -106,11 +106,25 @@ public abstract class AbstractSpreadingStructurePlacement implements StructurePl
+ 
+     private static boolean probabilityReducer(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs; ignore here
+         WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+-        random.setLargeFeatureWithSalt(seed, salt, sourceX, sourceZ);
++        // Horizon start - Feature Secure Seed
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            return new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                sourceX, sourceZ, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, salt
++            ).nextFloat() < probability;
++        }
++        random.setLargeFeatureWithSalt(seed, sourceX, sourceZ, salt);
+         return random.nextFloat() < probability;
++        // Horizon end - Feature Secure Seed
+     }
+ 
+     private static boolean legacyProbabilityReducerWithDouble(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs
++        // Horizon start - Feature Secure Seed
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            return new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                sourceX, sourceZ, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, saltOverride != null ? saltOverride : salt
++            ).nextDouble() < probability;
++        }
++        // Horizon end - Feature Secure Seed
+         WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+         if (saltOverride == null) { // Paper - Add missing structure set seed configs
+         random.setLargeFeatureSeed(seed, sourceX, sourceZ);
+@@ -123,6 +137,13 @@ public abstract class AbstractSpreadingStructurePlacement implements StructurePl
+     }
+ 
+     private static boolean legacyArbitrarySaltProbabilityReducer(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs
++        // Horizon start - Feature Secure Seed
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            return new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                sourceX, sourceZ, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, saltOverride != null ? saltOverride : HIGHLY_ARBITRARY_RANDOM_SALT
++            ).nextFloat() < probability;
++        }
++        // Horizon end - Feature Secure Seed
+         WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+         random.setLargeFeatureWithSalt(seed, sourceX, sourceZ, saltOverride != null ? saltOverride : HIGHLY_ARBITRARY_RANDOM_SALT); // Paper - Add missing structure set seed configs
+         return random.nextFloat() < probability;
+@@ -131,8 +152,14 @@ public abstract class AbstractSpreadingStructurePlacement implements StructurePl
+     private static boolean legacyPillagerOutpostReducer(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs; ignore here
+         int cx = sourceX >> 4;
+         int cz = sourceZ >> 4;
+-        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+-        random.setSeed(cx ^ cz << 4 ^ seed);
++        // Horizon start - Feature Secure Seed
++        net.minecraft.util.RandomSource random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(cx, cz, dev.gideonwhite1029.horizon.matter.Globals.Salt.UNDEFINED, 0)
++            : new WorldgenRandom(new LegacyRandomSource(0L));
++        if (!dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            ((WorldgenRandom) random).setSeed(cx ^ cz << 4 ^ seed);
++        }
++        // Horizon end - Feature Secure Seed
+         random.nextInt();
+         return random.nextInt((int)(1.0F / probability)) == 0;
+     }
+diff --git a/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java b/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java
+index 261c46ec5ddb001b10d114f0f7ba3f74626f9e8c..b734d5f906b9e18c5a5d5d6938760a443f21bb61 100644
+--- a/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java
+@@ -67,8 +67,17 @@ public class RandomSpreadStructurePlacement extends AbstractSpreadingStructurePl
+     public ChunkPos getPotentialStructureChunk(final long seed, final int sourceX, final int sourceZ) {
+         int spacedGridX = Math.floorDiv(sourceX, this.spacing);
+         int spacedGridZ = Math.floorDiv(sourceZ, this.spacing);
+-        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+-        random.setLargeFeatureWithSalt(seed, spacedGridX, spacedGridZ, this.salt());
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random;
++        if (dev.gideonwhite1029.horizon.HorizonConfig.secureSeed) {
++            random = new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(
++                    spacedGridX, spacedGridZ, dev.gideonwhite1029.horizon.matter.Globals.Salt.POTENTIONAL_FEATURE, this.salt
++            );
++        } else {
++            random = new WorldgenRandom(new LegacyRandomSource(0L));
++            random.setLargeFeatureWithSalt(seed, spacedGridX, spacedGridZ, this.salt());
++        }
++        // Horizon end - Feature Secure Seed
+         int limit = this.spacing - this.separation;
+         int spreadX = this.spreadType.evaluate(random, limit);
+         int spreadZ = this.spreadType.evaluate(random, limit);
+diff --git a/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java b/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java
+index 700b82236f309124d6caa07e3362310293f19e77..0c118457c57b7c642da968ad7bf0e8a005351dbf 100644
+--- a/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java
+@@ -64,7 +64,11 @@ public class JigsawPlacement {
+         ChunkGenerator chunkGenerator = context.chunkGenerator();
+         StructureTemplateManager structureTemplateManager = context.structureTemplateManager();
+         LevelHeightAccessor heightAccessor = context.heightAccessor();
+-        WorldgenRandom random = context.random();
++        // Horizon start - Feature Secure Seed
++        WorldgenRandom random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), dev.gideonwhite1029.horizon.matter.Globals.Salt.JIGSAW_PLACEMENT, 0)
++            : context.random();
++        // Horizon end - Feature Secure Seed
+         HolderGetter<StructureTemplatePool> pools = registryAccess.lookupOrThrow(Registries.TEMPLATE_POOL);
+         Rotation centerRotation = Rotation.getRandom(random);
+         StructureTemplatePool centerPool = startPool.unwrapKey()
+diff --git a/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java b/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java
+index 6e297120bbda2e45601a05c7c9a301f483bed8aa..a345278e9e4efb50d42f1ea42904cc93b23bcfed 100644
+--- a/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java
++++ b/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java
+@@ -21,7 +21,11 @@ public interface PoolAliasLookup {
+             return EMPTY;
+         }
+ 
+-        RandomSource random = RandomSource.create(seed).forkPositional().at(pos);
++        // Horizon start - Feature Secure Seed
++        RandomSource random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(pos.getX(), pos.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.POOL_ALIAS, seed)
++            : RandomSource.create(seed).forkPositional().at(pos);
++        // Horizon end - Feature Secure Seed
+         Builder<ResourceKey<StructureTemplatePool>, ResourceKey<StructureTemplatePool>> builder = ImmutableMap.builder();
+         poolAliasBindings.forEach(binding -> binding.forEachResolved(random, builder::put));
+         Map<ResourceKey<StructureTemplatePool>, ResourceKey<StructureTemplatePool>> aliasMappings = builder.build();
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidPiece.java b/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidPiece.java
+index cf3e1e74736ff9a8f51bfdd0132b3da83dd6820a..5b4f071825170fde638bf95909b60d172f53a812 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidPiece.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidPiece.java
+@@ -419,7 +419,12 @@ public class DesertPyramidPiece extends ScatteredFeaturePiece {
+             }
+         }
+ 
+-        RandomSource random = RandomSource.createThreadLocalInstance(level.getSeed()).forkPositional().at(this.getWorldPos(x0, y0, z0));
++        // Horizon start - Feature Secure Seed
++        final BlockPos anchor = this.getWorldPos(x0, y0, z0);
++        RandomSource random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(anchor.getX(), anchor.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.DESERT_PYRAMID_FEATURE, 0)
++            : RandomSource.createThreadLocalInstance(level.getSeed()).forkPositional().at(anchor);
++        // Horizon end - Feature Secure Seed
+         int roofPosX = random.nextIntBetweenInclusive(x0, x1);
+         int roofPosZ = random.nextIntBetweenInclusive(z0, z1);
+         this.randomCollapsedRoofPos = new BlockPos(this.getWorldX(roofPosX, roofPosZ), this.getWorldY(y0), this.getWorldZ(roofPosX, roofPosZ));
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidStructure.java b/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidStructure.java
+index 9cb26021fc7102d8e5f49b103339733afd87dca4..fbb8f945c351fc74fb870dce81bf519a13d70486 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/DesertPyramidStructure.java
+@@ -50,7 +50,12 @@ public class DesertPyramidStructure extends SinglePieceStructure {
+         }
+ 
+         ObjectArrayList<BlockPos> shuffledSandPlacements = new ObjectArrayList<>(uniqueSandPlacements);
+-        RandomSource positionalRandom = RandomSource.createThreadLocalInstance(level.getSeed()).forkPositional().at(pieces.calculateBoundingBox().getCenter());
++        // Horizon start - Feature Secure Seed
++        final BlockPos pyramidCenter = pieces.calculateBoundingBox().getCenter();
++        RandomSource positionalRandom = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++            ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(pyramidCenter.getX(), pyramidCenter.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.DESERT_PYRAMID_FEATURE, 0)
++            : RandomSource.createThreadLocalInstance(level.getSeed()).forkPositional().at(pyramidCenter);
++        // Horizon end - Feature Secure Seed
+         Util.shuffle(shuffledSandPlacements, positionalRandom);
+         int suspiciousSandToPlace = Math.min(uniqueSandPlacements.size(), positionalRandom.nextInt(5, 8));
+ 
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/NetherFossilPieces.java b/net/minecraft/world/level/levelgen/structure/structures/NetherFossilPieces.java
+index dd32a7671fd23276b2911e8dec960b3c700ee0ba..7236e3c81f06b9108bd336b095b2a76824fc342a 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/NetherFossilPieces.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/NetherFossilPieces.java
+@@ -96,7 +96,12 @@ public class NetherFossilPieces {
+         }
+ 
+         private void placeDriedGhast(final WorldGenLevel level, final RandomSource random, final BoundingBox fossilBB, final BoundingBox chunkBB) {
+-            RandomSource positionalRandom = RandomSource.createThreadLocalInstance(level.getSeed()).forkPositional().at(fossilBB.getCenter());
++            // Horizon start - Feature Secure Seed
++            final BlockPos fossilCenter = fossilBB.getCenter();
++            RandomSource positionalRandom = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(fossilCenter.getX(), fossilCenter.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.NETHER_FOSSIL_PIECE, 0)
++                : RandomSource.createThreadLocalInstance(level.getSeed()).forkPositional().at(fossilCenter);
++            // Horizon end - Feature Secure Seed
+             if (positionalRandom.nextFloat() < 0.5F) {
+                 int x = fossilBB.minX() + positionalRandom.nextInt(fossilBB.getXSpan());
+                 int y = fossilBB.minY();
+diff --git a/net/minecraft/world/level/levelgen/structure/templatesystem/CappedProcessor.java b/net/minecraft/world/level/levelgen/structure/templatesystem/CappedProcessor.java
+index a817a3c1ee70ea2357ce62155d2f830e7b30ace4..89bfd263965b4a5aaea5861f80c15381221ba4ca 100644
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/CappedProcessor.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/CappedProcessor.java
+@@ -60,7 +60,11 @@ public class CappedProcessor implements StructureProcessor {
+                 return processedBlockInfoList;
+             }
+ 
+-            RandomSource random = RandomSource.createThreadLocalInstance(level.getLevel().getSeed()).forkPositional().at(position);
++            // Horizon start - Feature Secure Seed
++            RandomSource random = dev.gideonwhite1029.horizon.HorizonConfig.secureSeed
++                ? new dev.gideonwhite1029.horizon.matter.WorldgenCryptoRandom(position.getX(), position.getZ(), dev.gideonwhite1029.horizon.matter.Globals.Salt.CAPPED_PROCESSOR, 0)
++                : RandomSource.createThreadLocalInstance(level.getLevel().getSeed()).forkPositional().at(position);
++            // Horizon end - Feature Secure Seed
+             int maxToReplace = Math.min(this.limit.sample(random), processedBlockInfoList.size());
+             if (maxToReplace < 1) {
+                 return processedBlockInfoList;

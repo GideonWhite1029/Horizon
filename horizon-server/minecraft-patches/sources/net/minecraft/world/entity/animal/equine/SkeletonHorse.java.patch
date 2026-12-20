@@ -1,0 +1,14 @@
+--- a/net/minecraft/world/entity/animal/equine/SkeletonHorse.java
++++ b/net/minecraft/world/entity/animal/equine/SkeletonHorse.java
+@@ -205,8 +_,10 @@
+             this.isTrap = trap;
+             if (trap) {
+                 this.goalSelector.addGoal(1, this.skeletonTrapGoal);
++                this.skeletonTrapGoal.doTrap = true; // Leaf - fix skeleton horse trap NPE
+             } else {
+-                this.goalSelector.removeGoal(this.skeletonTrapGoal);
++                //this.goalSelector.removeGoal(this.skeletonTrapGoal); // Leaf - fix skeleton horse trap NPE
++                this.skeletonTrapGoal.doTrap = false; // Leaf - fix skeleton horse trap NPE
+             }
+         }
+     }

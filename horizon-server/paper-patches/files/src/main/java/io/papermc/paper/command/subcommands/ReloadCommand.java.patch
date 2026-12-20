@@ -1,0 +1,10 @@
+--- a/src/main/java/io/papermc/paper/command/subcommands/ReloadCommand.java
++++ b/src/main/java/io/papermc/paper/command/subcommands/ReloadCommand.java
+@@ -27,6 +_,6 @@
+         server.reloadPaperConfiguration();
+         server.reloadCount++;
+ 
+-        Command.broadcastCommandMessage(sender, text("Paper config reload complete.", GREEN));
++        Command.broadcastCommandMessage(sender, text("Reloaded paper-global.yml and the world configuration files.", GREEN)); // Horizon - identify the reloaded configuration files
+     }
+ }

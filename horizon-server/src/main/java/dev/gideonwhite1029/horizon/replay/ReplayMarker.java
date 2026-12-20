@@ -8,6 +8,9 @@ import com.google.gson.JsonSerializer;
 
 import java.lang.reflect.Type;
 
+/**
+ * Replay marker DTO serialized into markers.json.
+ */
 public class ReplayMarker {
 
     public int time;
@@ -19,7 +22,7 @@ public class ReplayMarker {
     public float theta = 0;
     public float varphi = 0;
 
-    public static class Serializer implements JsonSerializer<ReplayMarker> {
+    public static final class Serializer implements JsonSerializer<ReplayMarker> {
         @Override
         public JsonElement serialize(ReplayMarker src, Type typeOfSrc, JsonSerializationContext context) {
             JsonObject ret = new JsonObject();

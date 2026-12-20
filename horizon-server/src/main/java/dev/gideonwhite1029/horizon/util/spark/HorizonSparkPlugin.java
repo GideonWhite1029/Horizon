@@ -10,6 +10,9 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.logging.Logger;
 
+/**
+ * Spark plugin hook providing Horizon's server configuration provider.
+ */
 public class HorizonSparkPlugin extends PaperSparkPlugin {
 
     @NotNull

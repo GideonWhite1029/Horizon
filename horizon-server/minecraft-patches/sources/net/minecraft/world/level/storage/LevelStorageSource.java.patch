@@ -1,0 +1,55 @@
+--- a/net/minecraft/world/level/storage/LevelStorageSource.java
++++ b/net/minecraft/world/level/storage/LevelStorageSource.java
+@@ -588,6 +_,7 @@
+ 
+         public Dynamic<?> getUnfixedDataTag(final boolean useFallback) throws IOException {
+             this.checkLock();
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - read the latest save
+             Path dataFile = this.getDataFile(useFallback);
+             CompoundTag root = LevelStorageSource.readLevelDataTagRaw(dataFile);
+             return new Dynamic<>(NbtOps.INSTANCE, root.getCompoundOrEmpty("Data"));
+@@ -605,10 +_,11 @@
+             CompoundTag dataTag = levelData.createTag(singleplayerUUID);
+             CompoundTag root = new CompoundTag();
+             root.put("Data", dataTag);
+-            this.saveLevelData(root);
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.saveAsync(() -> this.saveLevelData(root)); // Horizon - Async playerdata save
+         }
+ 
+         public void saveLevelData(final Dynamic<?> tag) {
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - preserve write order
+             Tag genericTag = tag.convert(NbtOps.INSTANCE).getValue();
+             CompoundTag root = new CompoundTag();
+             root.put("Data", genericTag);
+@@ -635,6 +_,7 @@
+ 
+         public void deleteLevel() throws IOException {
+             this.checkLock();
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - finish writing before deletion
+             final Path lockPath = this.levelDirectory.lockFile();
+             LevelStorageSource.LOGGER.info("Deleting level {}", this.levelId);
+ 
+@@ -697,6 +_,7 @@
+ 
+         private void modifyLevelDataWithoutDatafix(final Consumer<CompoundTag> updater) throws IOException {
+             this.checkLock();
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - modify the latest save
+             CompoundTag root = LevelStorageSource.readLevelDataTagRaw(this.levelDirectory.dataFile());
+             updater.accept(root.getCompoundOrEmpty("Data"));
+             this.saveLevelData(root);
+@@ -704,6 +_,7 @@
+ 
+         public long makeWorldBackup() throws IOException {
+             this.checkLock();
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - back up the latest save
+             String zipFilePrefix = FileNameDateFormatter.FORMATTER.format(ZonedDateTime.now()) + "_" + this.levelId;
+             Path root = LevelStorageSource.this.getBackupPath();
+ 
+@@ -743,6 +_,7 @@
+ 
+         @Override
+         public void close() throws IOException {
++            dev.gideonwhite1029.horizon.util.AsyncPlayerDataSaving.awaitPendingSaves(); // Horizon - finish writing before releasing the lock
+             this.lock.close();
+         }
+ 

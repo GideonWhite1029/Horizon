@@ -1,0 +1,54 @@
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4,6 +_,7 @@
+ import com.google.common.collect.ImmutableList.Builder;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
++import dev.gideonwhite1029.horizon.HorizonConfig;
+ import it.unimi.dsi.fastutil.floats.FloatArraySet;
+ import it.unimi.dsi.fastutil.floats.FloatArrays;
+ import it.unimi.dsi.fastutil.floats.FloatSet;
+@@ -1210,7 +_,13 @@
+                     return;
+                 }
+             }
+-
++            // Horizon start - elytra aeronautics
++            if (HorizonConfig.elytraAeronauticsNoChunk && this instanceof Player player) {
++                if (moverType == MoverType.PLAYER && player.isFallFlying()) {
++                    dev.gideonwhite1029.horizon.util.ElytraAeronauticsHelper.flightBehaviour(player, delta);
++                }
++            }
++            // Horizon end - elytra aeronautics
+             ProfilerFiller profiler = Profiler.get();
+             profiler.push("move");
+             if (this.stuckSpeedMultiplier.lengthSqr() > 1.0E-7) {
+@@ -2394,6 +_,7 @@
+         this.yo = y;
+         this.zo = cz;
+         this.setPos(cx, y, cz);
++        if (this instanceof Player player && player.elytraAeronauticsNoChunk) return; // Horizon - elytra aeronautics
+         if (this.valid) this.level.getChunk((int) Math.floor(this.getX()) >> 4, (int) Math.floor(this.getZ()) >> 4); // CraftBukkit
+     }
+ 
+@@ -3789,8 +_,10 @@
+     }
+ 
+     public boolean isOnFire() {
+-        boolean isClientSide = this.level() != null && this.level().isClientSide();
+-        return !this.fireImmune() && (this.remainingFireTicks > 0 || isClientSide && this.getSharedFlag(FLAG_ONFIRE));
++        // Leaf start - Short-circuit isOnFire checks
++        //boolean isClientSide = this.level() != null && this.level().isClientSide();
++        return (this.remainingFireTicks > 0 /*|| isClientSide && this.getSharedFlag(FLAG_ONFIRE)*/) && !this.fireImmune();
++        // Leaf end - Short-circuit isOnFire checks
+     }
+ 
+     public boolean isPassenger() {
+@@ -4522,6 +_,7 @@
+     }
+ 
+     public boolean canTeleport(final Level from, final Level to) {
++        if (!dev.gideonwhite1029.horizon.HorizonConfig.allowEntityPortalWithPassenger && (this.isPassenger() || this.isVehicle())) return false; // Horizon - allowEntityPortalWithPassenger
+         if (!this.isAlive() || !this.valid) return false; // Paper - Fix item duplication and teleport issues
+         if (from.dimension() == Level.END && to.dimension() == Level.OVERWORLD) {
+             for (Entity passenger : this.getPassengers()) {

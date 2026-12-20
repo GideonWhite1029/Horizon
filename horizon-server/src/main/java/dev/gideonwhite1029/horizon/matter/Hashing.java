@@ -1,10 +1,17 @@
 package dev.gideonwhite1029.horizon.matter;
 
-public class Hashing {
+import java.util.Arrays;
 
-    // Simplified BLAKE3-inspired 64-bit hash for worldgen performance
+/**
+ * Simplified BLAKE3-inspired 64-bit hash tuned for worldgen performance.
+ */
+public final class Hashing {
+
     // https://en.wikipedia.org/wiki/BLAKE_(hash_function)
     // https://github.com/bcgit/bc-java/blob/main/core/src/main/java/org/bouncycastle/crypto/digests/Blake3Digest.java
+
+    private static final int STATE_WORDS = 16;
+    private static final long BLOCK_LENGTH_BYTES = 128L;
 
     private static final long[] IV = {
             0x6a09e667f3bcc908L, 0xbb67ae8584caa73bL,
@@ -25,8 +32,11 @@ public class Hashing {
             {10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6}
     };
 
-    private static final ThreadLocal<long[]> STATE_POOL = ThreadLocal.withInitial(() -> new long[16]);
-    private static final ThreadLocal<long[]> PADDED_INPUT_POOL = ThreadLocal.withInitial(() -> new long[16]);
+    private static final ThreadLocal<long[]> STATE_POOL = ThreadLocal.withInitial(() -> new long[STATE_WORDS]);
+    private static final ThreadLocal<long[]> PADDED_INPUT_POOL = ThreadLocal.withInitial(() -> new long[STATE_WORDS]);
+
+    private Hashing() {
+    }
 
     public static long[] hashWorldSeed(long[] worldSeed) {
         long[] state = STATE_POOL.get();
@@ -36,27 +46,28 @@ public class Hashing {
         System.arraycopy(IV, 0, state, 8, 4);
         state[12] = 0L;
         state[13] = 0L;
-        state[14] = worldSeed.length * 8;
+        state[14] = (long) worldSeed.length * Long.SIZE;
         state[15] = CHUNK_START | CHUNK_END | ROOT;
 
         long[] padded = PADDED_INPUT_POOL.get();
-        System.arraycopy(worldSeed, 0, padded, 0, Math.min(worldSeed.length, 16));
+        Arrays.fill(padded, 0L);
+        System.arraycopy(worldSeed, 0, padded, 0, Math.min(worldSeed.length, STATE_WORDS));
 
         fastCompress(padded, state);
-        System.arraycopy(state, 0, result, 0, Math.min(result.length, 16));
+        System.arraycopy(state, 0, result, 0, Math.min(result.length, STATE_WORDS));
 
         return result;
     }
 
     public static void hash(long[] message, long[] chainValue, long[] internalState, long messageOffset, boolean isFinal) {
-        long[] state = STATE_POOL. get();
+        long[] state = STATE_POOL.get();
 
         System.arraycopy(chainValue, 0, state, 0, 8);
         System.arraycopy(IV, 0, state, 8, 4);
         state[12] = messageOffset;
         state[13] = 0L;
-        state[14] = 128L;
-        state[15] = CHUNK_START | CHUNK_END | ROOT;
+        state[14] = BLOCK_LENGTH_BYTES;
+        state[15] = isFinal ? CHUNK_START | CHUNK_END | ROOT : CHUNK_START;
 
         fastCompress(message, state);
 

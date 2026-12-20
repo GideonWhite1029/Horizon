@@ -1,0 +1,15 @@
+--- a/net/minecraft/server/level/ServerPlayerGameMode.java
++++ b/net/minecraft/server/level/ServerPlayerGameMode.java
+@@ -329,6 +_,12 @@
+             }
+         }
+         this.level.chunkPacketBlockController.onPlayerLeftClickBlock(this.level, pos, action, direction, maxY, sequence); // Paper - Anti-Xray
++        // Imanity start - AntiXraySDK integration
++        final dev.imanity.antixray.sdk.AntiXrayAdapter adapter = dev.imanity.antixray.sdk.AntiXraySDK.getAdapter();
++        if (adapter != null) {
++            adapter.callPlayerLeftClickBlock(this.level.getWorld(), this.player.getBukkitEntity(), pos.getX(), pos.getY(), pos.getZ());
++        }
++        // Imanity end - AntiXraySDK integration
+     }
+ 
+     private void abortDestroyBlock(final BlockPos pos, final int sequence) {

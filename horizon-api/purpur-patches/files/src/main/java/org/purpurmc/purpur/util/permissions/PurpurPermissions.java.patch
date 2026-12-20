@@ -1,0 +1,11 @@
+--- a/src/main/java/org/purpurmc/purpur/util/permissions/PurpurPermissions.java
++++ b/src/main/java/org/purpurmc/purpur/util/permissions/PurpurPermissions.java
+@@ -27,7 +_,7 @@
+ 
+     @NotNull
+     public static Permission registerPermissions() {
+-        Permission purpur = DefaultPermissions.registerPermission(ROOT, "Gives the user the ability to use all Purpur utilities and commands", PermissionDefault.FALSE);
++        Permission purpur = DefaultPermissions.registerPermission(ROOT, "Gives the user the ability to use all Horizon utilities and commands", PermissionDefault.FALSE); // Horizon - Rebrand
+ 
+         DefaultPermissions.registerPermission(PREFIX + "enderchest.rows.six", "Gives the user six rows of enderchest space", PermissionDefault.FALSE, purpur);
+         DefaultPermissions.registerPermission(PREFIX + "enderchest.rows.five", "Gives the user five rows of enderchest space", PermissionDefault.FALSE, purpur);

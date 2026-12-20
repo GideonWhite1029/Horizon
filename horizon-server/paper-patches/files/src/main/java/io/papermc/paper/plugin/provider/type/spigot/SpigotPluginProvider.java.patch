@@ -1,0 +1,55 @@
+--- a/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProvider.java
++++ b/src/main/java/io/papermc/paper/plugin/provider/type/spigot/SpigotPluginProvider.java
+@@ -2,6 +_,8 @@
+ 
+ import com.destroystokyo.paper.util.SneakyThrow;
+ import com.destroystokyo.paper.utils.PaperPluginLogger;
++import dev.gideonwhite1029.horizon.HorizonConfig;
++import dev.gideonwhite1029.horizon.util.PluginObfuscationDetector;
+ import io.papermc.paper.plugin.manager.PaperPluginManagerImpl;
+ import io.papermc.paper.plugin.provider.configuration.LoadOrderConfiguration;
+ import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
+@@ -120,6 +_,35 @@
+ 
+             server.getUnsafe().checkSupported(this.description);
+ 
++            // Horizon start - Obfuscation detection
++            if (HorizonConfig.obfuscationDetectionEnabled) {
++                final PluginObfuscationDetector.DetectionResult detection = PluginObfuscationDetector.detect(this.jarFile);
++                if (detection.detected()) {
++                    final String details = detection.describe();
++                    server.getLogger().warning(String.format(
++                        "[SECURITY WARNING] Plugin '%s' (%s) appears to be obfuscated! %s",
++                        this.description.getFullName(),
++                        this.path.getFileName(),
++                        details
++                    ));
++                    if (HorizonConfig.obfuscationAutoDisable) {
++                        server.getLogger().severe(String.format(
++                            "[SECURITY] Blocking plugin '%s' (%s) because obfuscation was detected and auto-disable-suspicious-plugins is enabled. %s",
++                            this.description.getFullName(),
++                            this.path.getFileName(),
++                            details
++                        ));
++                        this.status = ProviderStatus.ERRORED;
++                        throw new InvalidPluginException(String.format(
++                            "Plugin '%s' was blocked by Horizon obfuscation detection (auto-disable-suspicious-plugins). %s",
++                            this.description.getFullName(),
++                            details
++                        ));
++                    }
++                }
++            }
++            // Horizon end - Obfuscation detection
++
+             final PluginClassLoader loader;
+             try {
+                 loader = new PluginClassLoader(this.getClass().getClassLoader(), this.description, dataFolder, this.path.toFile(), LIBRARY_LOADER.createLoader(this.description, this.paperLibraryPaths), this.jarFile, this.dependencyContext); // Paper
+@@ -132,7 +_,6 @@
+             // Override dependency context.
+             // We must provide a temporary context in order to properly handle dependencies on the plugin classloader constructor.
+             loader.dependencyContext = PaperPluginManagerImpl.getInstance();
+-
+ 
+             this.status = ProviderStatus.INITIALIZED;
+             return loader.getPlugin();

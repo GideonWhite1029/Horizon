@@ -70,20 +70,12 @@ public class ItemRecipeFinder {
         }
     }
 
-    public boolean findRecipe(List<List<ItemStack>> list, int maxCrafts, @Nullable Consumer<ItemStack> output) {
-        return finder.findRecipe(toIngredients(list), maxCrafts, flatten(itemStack -> {
-            if (output != null) {
-                output.accept(itemStack);
-            }
-        }));
+    public boolean findRecipe(final List<List<ItemStack>> list, final int maxCrafts, final @Nullable Consumer<ItemStack> output) {
+        return finder.findRecipe(toIngredients(list), maxCrafts, flatten(output));
     }
 
-    public int countRecipeCrafts(List<List<ItemStack>> list, int maxCrafts, @Nullable Consumer<ItemStack> output) {
-        return finder.countRecipeCrafts(toIngredients(list), maxCrafts, flatten(itemStack -> {
-            if (output != null) {
-                output.accept(itemStack);
-            }
-        }));
+    public int countRecipeCrafts(final List<List<ItemStack>> list, final int maxCrafts, final @Nullable Consumer<ItemStack> output) {
+        return finder.countRecipeCrafts(toIngredients(list), maxCrafts, flatten(output));
     }
 
     private ItemKey ofKey(ItemStack itemStack) {
@@ -107,15 +99,27 @@ public class ItemRecipeFinder {
         return ingredients;
     }
 
-    private static BiConsumer<ItemKey, Ingredient> flatten(Consumer<ItemStack> consumer) {
-        int[] lastIndex = {-1};
-        return (itemKey, ingredient) -> {
-            for (int i = lastIndex[0] + 1; i < ingredient.index(); i++) {
+    @Nullable
+    private static BiConsumer<ItemKey, Ingredient> flatten(final @Nullable Consumer<ItemStack> consumer) {
+        return consumer == null ? null : new IngredientOutputConsumer(consumer);
+    }
+
+    private static final class IngredientOutputConsumer implements BiConsumer<ItemKey, Ingredient> {
+        private final Consumer<ItemStack> consumer;
+        private int lastIndex = -1;
+
+        private IngredientOutputConsumer(final Consumer<ItemStack> consumer) {
+            this.consumer = consumer;
+        }
+
+        @Override
+        public void accept(final ItemKey itemKey, final Ingredient ingredient) {
+            for (int i = lastIndex + 1; i < ingredient.index(); i++) {
                 consumer.accept(ItemStack.EMPTY);
             }
             consumer.accept(new ItemStack(itemKey.item(), 1, itemKey.patch()));
-            lastIndex[0] = ingredient.index();
-        };
+            lastIndex = ingredient.index();
+        }
     }
 
     private record Ingredient(int index, List<ItemKey> elements) implements RecipeFinder.Ingredient<ItemKey> {
